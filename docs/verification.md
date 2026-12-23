@@ -1,0 +1,44 @@
+# How the results were checked
+
+The rule was to test against answers that did not come from the code under test.
+
+## Answers worked out independently
+
+| What | Checked against |
+|---|---|
+| FFT | a hand calculation, the DFT definition, `numpy.fft` |
+| Windows, spectrum, density, sweep | `scipy.signal` values, textbook harmonic sizes, a sine of known amplitude |
+| WAV files | files written by SciPy, a hand-built 24-bit file |
+| Window-method FIR, Kaiser estimate | `firwin`, `kaiserord` |
+| Parks-McClellan | `remez`, and a direct test of the alternation theorem |
+| IIR design and order estimates | SciPy zeros, poles, gain and response, `buttord` and its siblings, textbook gains at the edges, tabulated elliptic integrals |
+| Filtering, group delay, roots | `lfilter`, `sosfilt`, `sosfiltfilt`, `group_delay`, `numpy.roots` |
+| Exported C and Python | compiled with `gcc -Wall -Wextra -Werror` (or run), output compared with the lab's |
+| The page | Google Chrome at 1360 and 390 px wide |
+| Playback | an analyser tapped onto the speaker output |
+| Recording | a fake microphone playing a 1234 Hz tone |
+
+## Random cross-check against SciPy
+
+`npm run crosscheck` draws random designs and compares. Results for seeds 1 to 5 with numpy 2.5.3 and scipy 1.18.1:
+
+| Group | Cases per seed | Worst over five seeds | Limit | Meaning |
+|---|---|---|---|---|
+| FFT | 300 | 1.9e-15 | 1e-11 | largest error / largest bin |
+| Window-method FIR | 600 | 2.2e-15 | 1e-10 | largest tap error / largest tap |
+| Parks-McClellan | 300 | 1.4e-3 | 1e-2 | extra ripple over SciPy, as a fraction |
+| IIR | 1500 | 2.8e-7 | 1e-6 | largest difference in frequency response |
+| Order estimate | 600 | 2.8e-16 | 1e-8 | cutoff error / sample rate, order must match |
+
+No case was over its limit. The first run of this check did find two weaknesses in the Parks-McClellan code; both are described in [decisions.md](decisions.md) and have regression tests.
+
+The random ranges are those in `tools/crosscheck.py`. Designs outside them have not been compared.
+
+## Not checked
+
+- **By ear.** The sound tests measure the signal sent to the speakers. Nobody has listened.
+- **A real microphone.** Recording was tested with Chrome's fake device.
+- **A physical phone.** Phone width and touch were emulated in desktop Chrome.
+- **Other browsers.** Firefox and Safari have not been tried.
+- **Screen readers.** Charts can be read with the keyboard, but no screen reader was used.
+- **The GitHub workflows.** Nothing was pushed, so they have never run.

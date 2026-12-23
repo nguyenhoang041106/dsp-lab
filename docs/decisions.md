@@ -28,7 +28,7 @@ without approval and any of them can be changed.
 
 - **Two methods:** the window method, because it is short and easy to explain, and Parks-McClellan, because it is what engineering tools use when the ripple matters.
 - **Only symmetric (linear-phase) filters, types I and II.** Differentiators and Hilbert transformers (types III and IV) are left out; the four usual filter shapes do not need them.
-- **Parks-McClellan uses a grid density of 32**, twice SciPy's default, and barycentric weights rescaled through logarithms so that long filters do not overflow.
+- **Parks-McClellan uses a dense grid** (density 64; see the cross-check section below) and barycentric weights rescaled through logarithms, so that long filters do not overflow.
 - **Even lengths are refused for highpass and bandstop** instead of being silently lengthened, and the error says why.
 
 ## IIR design
@@ -54,3 +54,7 @@ without approval and any of them can be changed.
 - **Both sides are turned down by the same amount** when either would clip, so their loudness can still be compared.
 - **Recording switches off echo cancellation, noise suppression and automatic gain**, which would otherwise filter the signal before the lab sees it. Recordings stop at 20 s and never leave the page.
 - **A filter that cannot be designed leaves the last working one in place** and says so, so the plots do not blank while a number is half typed.
+
+## Automation
+
+- **A tests workflow and a Pages workflow are included** (`.github/workflows/`), as in `circuit-lab`. Neither has run: nothing was pushed. Publishing the site is started by hand.
