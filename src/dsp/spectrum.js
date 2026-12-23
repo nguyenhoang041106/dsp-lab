@@ -107,3 +107,33 @@ export function stft(x, fs, { size = 1024, hop = size >> 2, window = 'hann' } = 
   }
   return { data, frames, bins, binWidth: fs / size, time: (f) => (f * hop) / fs };
 }
+
+/**
+ * Amplitude spectrum averaged (in power) over half-overlapping segments. A
+ * steady tone still reads its amplitude, while noise settles to a smooth floor.
+ * Signals shorter than a segment are transformed whole, zero-padded.
+ */
+export function averageSpectrum(x, fs, { segment = 4096, window = 'hann' } = {}) {
+  const size = Math.min(segment, x.length);
+  const w = getWindow(window, size);
+  const gain = w.reduce((s, v) => s + v, 0);
+  const bins = (segment >> 1) + 1;
+  const freq = Float64Array.from({ length: bins }, (_, k) => (k * fs) / segment);
+  const power = new Float64Array(bins);
+  const re = new Float64Array(segment), im = new Float64Array(segment);
+  const hop = Math.max(1, size >> 1);
+  let count = 0;
+  for (let start = 0; size && start + size <= x.length; start += hop, count++) {
+    re.fill(0);
+    im.fill(0);
+    for (let n = 0; n < size; n++) re[n] = x[start + n] * w[n];
+    radix2(re, im);
+    for (let k = 0; k < bins; k++) power[k] += re[k] * re[k] + im[k] * im[k];
+  }
+  const amp = new Float64Array(bins);
+  for (let k = 0; k < bins; k++) {
+    const twoSided = k === 0 || 2 * k === segment ? 1 : 2;
+    amp[k] = count && gain ? (twoSided * Math.sqrt(power[k] / count)) / gain : 0;
+  }
+  return { freq, amp };
+}
