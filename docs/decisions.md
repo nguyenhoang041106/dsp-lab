@@ -16,3 +16,10 @@ without approval and any of them can be changed.
 
 - **Three transforms.** `dft` is the definition (O(N²)) and serves as the reference inside the tests. `radix2` is the usual fast case. `bluestein` handles every other length, so a recording never has to be padded or cut just to be transformed.
 - **Twiddle factors are computed with `cos` and `sin` and cached**, not built up by repeated multiplication, which accumulates rounding error.
+
+## Signals and spectra
+
+- **Square, sawtooth and triangle are band-limited** (summed from their Fourier series). A naively sampled square wave contains false tones (aliases), which would be blamed on the filter under test. The naive version is still offered, to show aliasing on purpose.
+- **Noise is seeded**, so the same settings always give the same signal and a result can be reproduced.
+- **Spectrum values are real amplitudes:** a sine of amplitude 1 reads 0 dB whatever the window, so plots can be compared between settings.
+- **Own WAV reader** instead of the browser's decoder for `.wav`, because the browser resamples to the sound card's rate. Other formats still go through the browser.
