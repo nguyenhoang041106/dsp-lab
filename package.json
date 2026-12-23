@@ -1,0 +1,17 @@
+{
+  "name": "dsp-lab",
+  "version": "0.1.0",
+  "description": "Browser signal processing lab with FFT and filter design written from first principles",
+  "type": "module",
+  "private": true,
+  "author": "Nguyễn Hoàng",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test \"test/*.test.js\"",
+    "fixtures": "python3 tools/make_fixtures.py",
+    "crosscheck": "python3 tools/crosscheck.py",
+    "e2e": "node test/e2e/run.mjs"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": { "playwright-core": "^1.63.0" }
+}
