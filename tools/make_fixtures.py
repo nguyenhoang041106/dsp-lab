@@ -121,11 +121,75 @@ def fir_cases():
     return dict(firwin=firwin, kaiser=kaiser, remez=remez)
 
 
+def cplx(values):
+    return [[float(v.real), float(v.imag)] for v in np.asarray(values, dtype=complex)]
+
+
+def iir_cases():
+    designs = []
+    fs = 8000
+    bands = dict(lowpass=1000.0, highpass=1500.0, bandpass=[500.0, 1200.0], bandstop=[900.0, 2100.0])
+    for family in ["butter", "cheby1", "cheby2", "ellip"]:
+        for kind, edge in bands.items():
+            for order in [1, 2, 3, 4, 5, 8, 11]:
+                args = dict(butter=(), cheby1=(1.0,), cheby2=(40.0,), ellip=(0.5, 60.0))[family]
+                f = getattr(signal, family)
+                z, p, k = f(order, *args, edge, btype=kind, fs=fs, output="zpk")
+                sos = signal.zpk2sos(z, p, k)
+                w = np.linspace(1, 3999, 41)
+                _, h = signal.freqz_zpk(z, p, k, worN=w, fs=fs)
+                designs.append(dict(family=family, type=kind, cutoff=edge, fs=fs, order=order,
+                                    rp=dict(cheby1=1.0, ellip=0.5).get(family),
+                                    rs=dict(cheby2=40.0, ellip=60.0).get(family),
+                                    z=cplx(z), p=cplx(p), k=float(k), sections=len(sos),
+                                    freq=w.tolist(), h=cplx(h)))
+    orders = []
+    for name, f in [("butter", signal.buttord), ("cheby1", signal.cheb1ord),
+                    ("cheby2", signal.cheb2ord), ("ellip", signal.ellipord)]:
+        for kind, wp, ws in [("lowpass", 1000, 1500), ("lowpass", 300, 350), ("highpass", 1500, 1000),
+                             ("bandpass", [800, 1600], [500, 2200])]:
+            for rp, rs in [(1.0, 40.0), (0.1, 70.0)]:
+                n, wn = f(wp, ws, rp, rs, fs=fs)
+                orders.append(dict(family=name, type=kind, passEdge=wp, stopEdge=ws, rp=rp, rs=rs,
+                                   fs=fs, order=int(n), cutoff=np.asarray(wn).tolist()))
+    return dict(designs=designs, orders=orders)
+
+
+def filter_cases():
+    rng = np.random.default_rng(4)
+    x = rng.standard_normal(500)
+    out = []
+    for name, sos in [("ellip", signal.ellip(5, 0.5, 60, 1000, fs=8000, output="sos")),
+                      ("butter-bp", signal.butter(4, [500, 1200], "bandpass", fs=8000, output="sos")),
+                      ("butter-1", signal.butter(1, 700, fs=8000, output="sos"))]:
+        _, gd = signal.group_delay(signal.sos2tf(sos), w=np.array([100.0, 500, 900, 2000]), fs=8000)
+        out.append(dict(name=name, sos=sos.tolist(), x=x.tolist(),
+                        y=signal.sosfilt(sos, x).tolist(),
+                        zeroPhase=signal.sosfiltfilt(sos, x).tolist(),
+                        gdFreq=[100, 500, 900, 2000], gd=gd.tolist()))
+    h = signal.firwin(101, 1000, fs=8000)
+    long = rng.standard_normal(3000)
+    return dict(sos=out, fir=dict(h=h.tolist(), x=long.tolist(),
+                                  y=signal.lfilter(h, 1, long).tolist()))
+
+
+def root_cases():
+    out = []
+    for name, c in [("quadratic", [1, -3, 2]), ("complex", [1, 0, 1]),
+                    ("firwin", signal.firwin(31, 0.3).tolist()),
+                    ("remez", signal.remez(40, [0, 0.2, 0.28, 0.5], [1, 0]).tolist())]:
+        out.append(dict(name=name, coefficients=list(map(float, c)), roots=cplx(np.roots(c))))
+    return dict(cases=out)
+
+
 SECTIONS = {
     "fft": lambda: dict(fft=fft_cases(), windows=window_cases()),
     "spectrum": spectrum_cases,
     "wav": wav_cases,
     "fir": fir_cases,
+    "iir": iir_cases,
+    "filter": filter_cases,
+    "roots": root_cases,
 }
 
 if __name__ == "__main__":
