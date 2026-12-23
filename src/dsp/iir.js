@@ -11,6 +11,18 @@ import { FILTER_TYPES } from './fir.js';
 
 export const IIR_FAMILIES = ['butter', 'cheby1', 'cheby2', 'ellip'];
 export const MAX_ORDER = 24;
+// Beyond these, double precision cannot show the difference (or the filter is useless).
+export const MAX_RIPPLE_DB = 20;
+export const MAX_ATTENUATION_DB = 200;
+
+function checkRipple(rp) {
+  if (!(rp > 0 && rp <= MAX_RIPPLE_DB)) throw new Error(`Pass-band ripple must be above 0 and at most ${MAX_RIPPLE_DB} dB`);
+}
+function checkAttenuation(rs) {
+  if (!(rs > 0 && rs <= MAX_ATTENUATION_DB)) {
+    throw new Error(`Stop-band attenuation must be above 0 and at most ${MAX_ATTENUATION_DB} dB`);
+  }
+}
 
 const realPart = (z) => z.re;
 const negProduct = (list) => product(list.map(neg));
@@ -62,17 +74,17 @@ function elliptic(N, rp, rs) {
   const epsStop = Math.sqrt(10 ** (rs / 10) - 1);
   const k1 = epsPass / epsStop;
   if (N === 1) return { z: [], p: [cx(-1 / epsPass)], k: 1 / epsPass };
-  const k = degreeEquation(N, k1);
+  const { k, complement } = degreeEquation(N, k1);
   const v0 = mul(cx(0, -1 / N), asn(cx(0, 1 / epsPass), k1));
   const z = [], p = [];
   for (let i = 1; i <= Math.floor(N / 2); i++) {
     const u = (2 * i - 1) / N;
-    const zero = cx(0, 1 / (k * cd(cx(u), k).re));
-    const pole = mul(cx(0, 1), cd(sub(cx(u), mul(cx(0, 1), v0)), k));
+    const zero = cx(0, 1 / (k * cd(cx(u), k, complement).re));
+    const pole = mul(cx(0, 1), cd(sub(cx(u), mul(cx(0, 1), v0)), k, complement));
     z.push(zero, conj(zero));
     p.push(pole, conj(pole));
   }
-  if (N % 2) p.push(cx(mul(cx(0, 1), sn(mul(cx(0, 1), v0), k)).re));
+  if (N % 2) p.push(cx(mul(cx(0, 1), sn(mul(cx(0, 1), v0), k, complement)).re));
   const h0 = N % 2 ? 1 : 1 / Math.sqrt(1 + epsPass * epsPass);
   const gain = h0 * div(negProduct(p), negProduct(z)).re;
   return { z, p, k: gain };
@@ -224,8 +236,8 @@ export function designIir({ family, type, cutoff, fs, order, rp = 1, rs = 40 }) 
   if (!Number.isInteger(order) || order < 1 || order > MAX_ORDER) {
     throw new Error(`The order must be a whole number from 1 to ${MAX_ORDER}`);
   }
-  if ((family === 'cheby1' || family === 'ellip') && !(rp > 0)) throw new Error('Pass-band ripple must be above 0 dB');
-  if ((family === 'cheby2' || family === 'ellip') && !(rs > 0)) throw new Error('Stop-band attenuation must be above 0 dB');
+  if (family === 'cheby1' || family === 'ellip') checkRipple(rp);
+  if (family === 'cheby2' || family === 'ellip') checkAttenuation(rs);
   if (family === 'ellip' && !(rs > rp)) throw new Error('The stop-band attenuation must exceed the pass-band ripple');
   const w = normalisedEdges(type, cutoff, fs).map(prewarp);
 
@@ -251,7 +263,9 @@ export function designIir({ family, type, cutoff, fs, order, rp = 1, rs = 40 }) 
  */
 export function iirOrder({ family, type, passEdge, stopEdge, fs, rp, rs }) {
   if (!IIR_FAMILIES.includes(family)) throw new Error(`Unknown filter family: ${family}`);
-  if (!(rp > 0 && rs > rp)) throw new Error('The stop-band attenuation must exceed the pass-band ripple');
+  checkRipple(rp);
+  checkAttenuation(rs);
+  if (!(rs > rp)) throw new Error('The stop-band attenuation must exceed the pass-band ripple');
   const wp = normalisedEdges(type, passEdge, fs);
   const ws = normalisedEdges(type, stopEdge, fs);
   const ordered = {
@@ -263,23 +277,21 @@ export function iirOrder({ family, type, passEdge, stopEdge, fs, rp, rs }) {
   if (!ordered) throw new Error(`The stop edge is on the wrong side of the pass edge for a ${type} filter`);
   const tan = (w) => Math.tan((Math.PI * w) / 2);
   const P = wp.map(tan), S = ws.map(tan);
-  // How far away the stop band is, measured on the lowpass prototype.
-  const selectivity = {
-    lowpass: () => [S[0] / P[0]],
-    highpass: () => [P[0] / S[0]],
-    bandpass: () => S.map((s) => (s * s - P[0] * P[1]) / (s * (P[0] - P[1]))),
-    bandstop: () => S.map((s) => (s * (P[0] - P[1])) / (s * s - P[0] * P[1])),
-  }[type]();
-  const nat = Math.min(...selectivity.map(Math.abs));
   const gPass = 10 ** (rp / 10) - 1, gStop = 10 ** (rs / 10) - 1;
-  let order;
-  if (family === 'butter') order = Math.ceil(Math.log(gStop / gPass) / (2 * Math.log(nat)));
-  else if (family === 'ellip') {
-    const k = 1 / nat, k1 = Math.sqrt(gPass / gStop);
-    const comp = (v) => Math.sqrt((1 - v) * (1 + v));
-    order = Math.ceil((ellipticK(k) * ellipticK(comp(k1))) / (ellipticK(comp(k)) * ellipticK(k1)));
-  } else order = Math.ceil(Math.acosh(Math.sqrt(gStop / gPass)) / Math.acosh(nat));
-  order = Math.max(1, order);
+  // For a bandstop the pass edges may move towards the stop band (the pass band
+  // only gets wider). Move each to where the needed order is smallest, as SciPy does.
+  if (type === 'bandstop') {
+    const need = (i) => (edge) => {
+      const moved = P.slice();
+      moved[i] = edge;
+      return exactOrder(family, selectivity(type, moved, S), gPass, gStop);
+    };
+    P[0] = minimise(need(0), P[0], S[0] - 1e-12);
+    P[1] = minimise(need(1), S[1] + 1e-12, P[1]);
+  }
+  // How far away the stop band is, measured on the lowpass prototype.
+  const nat = selectivity(type, P, S);
+  const order = Math.max(1, Math.ceil(exactOrder(family, nat, gPass, gStop)));
 
   let edges = P;
   if (family === 'butter') {
@@ -297,6 +309,35 @@ export function iirOrder({ family, type, passEdge, stopEdge, fs, rp, rs }) {
   }
   const hz = edges.map((v) => (2 / Math.PI) * Math.atan(v) * (fs / 2));
   return { order, cutoff: hz.length === 1 ? hz[0] : hz };
+}
+
+function selectivity(type, P, S) {
+  const ratios = {
+    lowpass: () => [S[0] / P[0]],
+    highpass: () => [P[0] / S[0]],
+    bandpass: () => S.map((s) => (s * s - P[0] * P[1]) / (s * (P[0] - P[1]))),
+    bandstop: () => S.map((s) => (s * (P[0] - P[1])) / (s * s - P[0] * P[1])),
+  }[type]();
+  return Math.min(...ratios.map(Math.abs));
+}
+
+/** The order (not yet rounded up) that a lowpass prototype needs. */
+function exactOrder(family, nat, gPass, gStop) {
+  if (family === 'butter') return Math.log(gStop / gPass) / (2 * Math.log(nat));
+  if (family !== 'ellip') return Math.acosh(Math.sqrt(gStop / gPass)) / Math.acosh(nat);
+  const k = 1 / nat, k1 = Math.sqrt(gPass / gStop);
+  const comp = (v) => Math.sqrt((1 - v) * (1 + v));
+  return (ellipticK(k) * ellipticK(comp(k1), k1)) / (ellipticK(comp(k), k) * ellipticK(k1));
+}
+
+/** Golden-section search for the minimum of a function with one dip in [a, b]. */
+function minimise(f, a, b) {
+  const g = (Math.sqrt(5) - 1) / 2;
+  for (let i = 0; i < 80; i++) {
+    const c = b - g * (b - a), d = a + g * (b - a);
+    if (f(c) < f(d)) b = d; else a = c;
+  }
+  return (a + b) / 2;
 }
 
 /** Scale the width of the pass band by `f`, keeping its geometric centre. */

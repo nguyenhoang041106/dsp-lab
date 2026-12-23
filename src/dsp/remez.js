@@ -217,6 +217,20 @@ function solve(spec, L, even) {
   return result;
 }
 
+/** Largest weighted error of the finished taps over the grid. */
+function worstError({ omega, D, W }, taps, even) {
+  const M = (taps.length - 1) / 2;
+  let worst = 0;
+  omega.forEach((w, i) => {
+    let amplitude = 0;
+    for (let n = 0; n < taps.length; n++) amplitude += taps[n] * Math.cos(w * (n - M));
+    // The grid holds D and W divided and multiplied by cos(ω/2) for even lengths.
+    const q = even ? Math.cos(w / 2) : 1;
+    worst = Math.max(worst, Math.abs((W[i] / q) * (D[i] * q - amplitude)));
+  });
+  return worst;
+}
+
 /**
  * @param {{numtaps: number, bands: number[][], desired: number[], weight: number[],
  *          fs: number, gridDensity?: number, maxIterations?: number}} spec
@@ -241,5 +255,9 @@ export function remez(spec) {
     for (let k = 1; k <= half; k++) v += 2 * samples[k] * Math.cos((2 * Math.PI * k * (n - M)) / numtaps);
     taps[n] = v / numtaps;
   }
-  return { taps, ripple: Math.abs(delta), iterations, converged };
+  // Do the coefficients really do what the exchange promised? Far beyond double
+  // precision they do not, and the result must not be used.
+  const ripple = Math.abs(delta);
+  const sound = worstError(makeGrid(spec, L, even), taps, even) <= 1.5 * ripple + 1e-6;
+  return { taps, ripple, iterations, converged, sound };
 }

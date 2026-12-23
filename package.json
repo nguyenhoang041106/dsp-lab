@@ -12,6 +12,6 @@
     "crosscheck": "python3 tools/crosscheck.py",
     "e2e": "node test/e2e/run.mjs"
   },
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "devDependencies": { "playwright-core": "^1.63.0" }
 }

@@ -44,13 +44,47 @@ export function tone(type, { freq, amp = 1, fs, length, phase = 0, aliased = fal
     }
     return x;
   }
-  const top = fs / 2;
-  for (let k = 1; k * Math.abs(freq) < top && freq !== 0; k++) {
-    const a = amp * HARMONIC[type](k);
-    if (a === 0) continue;
-    for (let n = 0; n < length; n++) x[n] += a * Math.sin(k * ((TAU * freq * n) / fs + phase));
+  if (freq === 0) return x;
+  // Every harmonic below Nyquist.
+  let count = Math.ceil(fs / 2 / Math.abs(freq)) - 1;
+  if (count <= DIRECT_HARMONICS) {
+    for (let k = 1; k <= count; k++) {
+      const a = amp * HARMONIC[type](k);
+      if (a === 0) continue;
+      for (let n = 0; n < length; n++) x[n] += a * Math.sin(k * ((TAU * freq * n) / fs + phase));
+    }
+    return x;
+  }
+  // A low note has thousands of harmonics, too many to add up sample by sample.
+  // Build one cycle with an inverse FFT and read it with linear interpolation.
+  const table = cycleTable(type, Math.min(count, MAX_HARMONICS));
+  const N = table.length - 1;
+  for (let n = 0; n < length; n++) {
+    const cycles = (freq * n) / fs + phase / TAU;
+    const at = (cycles - Math.floor(cycles)) * N;
+    const i = Math.min(N - 1, Math.floor(at));
+    x[n] = amp * (table[i] + (at - i) * (table[i + 1] - table[i]));
   }
   return x;
+}
+
+const DIRECT_HARMONICS = 256;
+const MAX_HARMONICS = 16384;
+
+/** One period of the band-limited wave, with the first sample repeated at the end. */
+function cycleTable(type, count) {
+  const N = 2 ** 18;
+  const im = new Float64Array(N);
+  for (let k = 1; k <= count; k++) {
+    // These two bins together make HARMONIC(k)·sin(2πkj/N) after the inverse FFT.
+    im[k] = -HARMONIC[type](k) * (N / 2);
+    im[N - k] = -im[k];
+  }
+  const { re } = ifft(new Float64Array(N), im);
+  const table = new Float64Array(N + 1);
+  table.set(re);
+  table[N] = re[0];
+  return table;
 }
 
 /**

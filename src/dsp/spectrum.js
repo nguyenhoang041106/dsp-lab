@@ -123,8 +123,12 @@ export function averageSpectrum(x, fs, { segment = 4096, window = 'hann' } = {})
   const power = new Float64Array(bins);
   const re = new Float64Array(segment), im = new Float64Array(segment);
   const hop = Math.max(1, size >> 1);
-  let count = 0;
-  for (let start = 0; size && start + size <= x.length; start += hop, count++) {
+  // Half-overlapping blocks, plus one against the end so that nothing is left out.
+  const starts = [];
+  for (let start = 0; size && start + size <= x.length; start += hop) starts.push(start);
+  if (starts.length && starts.at(-1) + size < x.length) starts.push(x.length - size);
+  const count = starts.length;
+  for (const start of starts) {
     re.fill(0);
     im.fill(0);
     for (let n = 0; n < size; n++) re[n] = x[start + n] * w[n];

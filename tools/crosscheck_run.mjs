@@ -9,7 +9,7 @@ import { freqResponse } from '../src/dsp/response.js';
 const run = {
   fft: (c) => { const o = fft(c.re, c.im); return { re: [...o.re], im: [...o.im] }; },
   firwin: (c) => ({ taps: [...firWindow(c)] }),
-  remez: (c) => { const o = remez(c); return { taps: [...o.taps], converged: o.converged }; },
+  remez: (c) => { const o = remez(c); return { taps: [...o.taps], sound: o.sound }; },
   iir: (c) => {
     const d = designIir(c);
     const h = freqResponse(d, c.freq, c.fs);

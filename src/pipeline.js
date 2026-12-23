@@ -96,6 +96,31 @@ export function measureBands(filter, fs, bands) {
 }
 
 /**
+ * At extreme orders rounding spoils the design. Check the filter against the
+ * figure it was designed to: ripple in the pass band, or for Chebyshev II the
+ * attenuation in the stop band.
+ */
+function precisionNotes(d, s, cutoff, fs) {
+  if (d.zpk.p.some((p) => Math.hypot(p.re, p.im) >= 1 - 1e-12)) {
+    throw new Error('This filter is numerically unstable: a pole reaches the unit circle. Lower the order.');
+  }
+  const [a, b] = [cutoff].flat();
+  const n = fs / 2;
+  const inside = { lowpass: [[0, a]], highpass: [[a, n]], bandpass: [[a, b]], bandstop: [[0, a], [b, n]] };
+  const outside = { lowpass: [[a, n]], highpass: [[0, a]], bandpass: [[0, a], [b, n]], bandstop: [[a, b]] };
+  const bands = s.family === 'cheby2' ? outside[s.type].map((x) => [...x, 0]) : inside[s.type].map((x) => [...x, 1]);
+  const m = measureBands(d, fs, bands);
+  const advice = 'At this order double precision is not enough; lower the order.';
+  if (s.family === 'cheby2') {
+    return m.stopAttenuationDb >= s.rs - 0.1 ? []
+      : [`The stop band is only ${m.stopAttenuationDb.toFixed(1)} dB down instead of ${s.rs} dB. ${advice}`];
+  }
+  const allowed = s.family === 'butter' ? 10 * Math.log10(2) : s.rp;
+  return m.passLossDb <= allowed + Math.max(0.05, 0.02 * allowed) && m.passPeakDb <= 0.05 ? []
+    : [`The pass band loses ${m.passLossDb.toFixed(2)} dB where it should lose at most ${allowed.toFixed(2)} dB. ${advice}`];
+}
+
+/**
  * @returns null for "no filter", otherwise
  *   {taps} or {sos, zpk}, plus {kind: 'fir'|'iir', label, notes}
  */
@@ -117,6 +142,7 @@ export function designFilter(s, fs) {
       ({ order, cutoff } = needed);
     }
     const d = designIir({ family: s.family, type: s.type, cutoff, fs, order, rp: s.rp, rs: s.rs });
+    notes.push(...precisionNotes(d, s, cutoff, fs));
     return { kind: 'iir', ...d, order, notes, label: `${FAMILY_NAMES[s.family]} ${s.type}, order ${order}` };
   }
 
@@ -144,13 +170,17 @@ export function designFilter(s, fs) {
   }
   if (s.method === 'remez') {
     const bands = transitionBands(s, fs);
-    if (!(s.stopWeight > 0)) throw new Error('The stop-band weight must be above 0');
+    if (!(s.stopWeight >= 1e-3 && s.stopWeight <= 1e3)) throw new Error('The stop-band weight must be between 0.001 and 1000');
     const r = remez({
       numtaps, fs,
       bands: bands.map(([lo, hi]) => [lo, hi]),
       desired: bands.map((b) => b[2]),
       weight: bands.map((b) => (b[2] ? 1 : s.stopWeight)),
     });
+    if (!r.sound) {
+      throw new Error(`Parks-McClellan cannot compute a ${numtaps}-tap filter for this transition: `
+        + 'the ripple would be below what double precision can resolve. Use fewer taps or a narrower transition.');
+    }
     if (!r.converged) notes.push('The exchange did not converge; the filter may not be optimal. Try fewer taps.');
     return { kind: 'fir', taps: r.taps, notes, label: `Parks-McClellan ${s.type}, ${numtaps} taps` };
   }
