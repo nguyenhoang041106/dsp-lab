@@ -87,10 +87,45 @@ def wav_cases():
     return dict(wav=cases)
 
 
+def fir_cases():
+    firwin = []
+    kinds = {"lowpass": True, "highpass": False, "bandpass": False, "bandstop": True}
+    for kind, cutoff in [("lowpass", 1000.0), ("highpass", 1500.0),
+                         ("bandpass", [500.0, 1200.0]), ("bandstop", [900.0, 2100.0])]:
+        for window, beta in [("hamming", None), ("hann", None), ("blackman", None), ("kaiser", 6.0)]:
+            for n in [11, 51, 101] + ([64] if kind in ("lowpass", "bandpass") else []):
+                h = signal.firwin(n, cutoff, fs=8000, pass_zero=kinds[kind],
+                                  window=window if beta is None else (window, beta))
+                firwin.append(dict(type=kind, cutoff=cutoff, fs=8000, numtaps=n, window=window,
+                                   beta=beta, taps=h.tolist()))
+    kaiser = []
+    for att in [15.0, 30.0, 45.0, 60.0, 90.0]:
+        for width in [50.0, 200.0, 1000.0]:
+            n, beta = signal.kaiserord(att, width / 4000)
+            kaiser.append(dict(attenuation=att, width=width, fs=8000, numtaps=int(n), beta=float(beta)))
+    remez = []
+    for n, bands, desired, weight in [
+        (21, [0, 1000, 1500, 4000], [1, 0], [1, 1]),
+        (55, [0, 1000, 1300, 4000], [1, 0], [1, 10]),
+        (101, [0, 800, 1000, 4000], [1, 0], [1, 1]),
+        (32, [0, 900, 1400, 4000], [1, 0], [1, 1]),
+        (41, [0, 1500, 2000, 4000], [0, 1], [5, 1]),
+        (73, [0, 400, 700, 1600, 1900, 4000], [0, 1, 0], [10, 1, 10]),
+        (64, [0, 500, 800, 1600, 1900, 4000], [0, 1, 0], [1, 1, 1]),
+        (75, [0, 900, 1100, 1900, 2100, 4000], [1, 0, 1], [1, 5, 1]),
+        (201, [0, 990, 1090, 4000], [1, 0], [1, 1]),
+    ]:
+        h = signal.remez(n, bands, desired, weight=weight, fs=8000, maxiter=100, grid_density=32)
+        remez.append(dict(numtaps=n, bands=np.reshape(bands, (-1, 2)).tolist(), desired=desired,
+                          weight=weight, fs=8000, taps=h.tolist()))
+    return dict(firwin=firwin, kaiser=kaiser, remez=remez)
+
+
 SECTIONS = {
     "fft": lambda: dict(fft=fft_cases(), windows=window_cases()),
     "spectrum": spectrum_cases,
     "wav": wav_cases,
+    "fir": fir_cases,
 }
 
 if __name__ == "__main__":

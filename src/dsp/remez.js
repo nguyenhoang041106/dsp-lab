@@ -1,0 +1,181 @@
+// The Parks-McClellan algorithm: the symmetric FIR filter whose largest weighted
+// error over the chosen bands is as small as possible.
+//
+// The amplitude of a symmetric filter is a polynomial in x = cos ω of degree L
+// (times cos(ω/2) when the length is even). The alternation theorem says the
+// best polynomial is the one whose weighted error W·(D − A) reaches the same
+// size, with alternating sign, at L + 2 frequencies or more. The Remez exchange
+// finds those frequencies by repeating:
+//   1. guess L + 2 frequencies;
+//   2. solve for the error size δ that alternates exactly on them, and
+//      interpolate the polynomial through those points;
+//   3. look for where the error is now largest, and take those as the new guess.
+// When the largest error equals |δ| there is nothing left to improve.
+
+function checkSpec({ numtaps, bands, desired, weight, fs }) {
+  if (!Number.isInteger(numtaps) || numtaps < 3) throw new Error('numtaps must be 3 or more');
+  if (!bands.length || desired.length !== bands.length || weight.length !== bands.length) {
+    throw new Error('Give one desired value and one weight for each band');
+  }
+  let last = -1;
+  bands.forEach(([lo, hi], b) => {
+    if (!(lo >= 0 && hi <= fs / 2 && lo < hi && lo > last)) {
+      throw new Error(`Bands must rise, not overlap and stay within 0 … ${fs / 2} Hz`);
+    }
+    if (!(weight[b] > 0)) throw new Error('Weights must be positive');
+    last = hi;
+  });
+  if (numtaps % 2 === 0 && desired.at(-1) !== 0 && bands.at(-1)[1] >= fs / 2) {
+    throw new Error('This filter needs an odd number of taps (an even one is zero at Nyquist)');
+  }
+}
+
+/** Barycentric weights 1/∏(x_k − x_j), rescaled to avoid overflow. */
+function baryWeights(x) {
+  const logs = new Float64Array(x.length), signs = new Float64Array(x.length);
+  for (let k = 0; k < x.length; k++) {
+    let log = 0, sign = 1;
+    for (let j = 0; j < x.length; j++) {
+      if (j === k) continue;
+      const d = x[k] - x[j];
+      log -= Math.log(Math.abs(d));
+      if (d < 0) sign = -sign;
+    }
+    logs[k] = log;
+    signs[k] = sign;
+  }
+  const top = Math.max(...logs);
+  return logs.map((v, k) => signs[k] * Math.exp(v - top));
+}
+
+/** Value at x of the polynomial through (nodes[i], values[i]). */
+function interpolate(x, nodes, weights, values) {
+  let num = 0, den = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const d = x - nodes[i];
+    if (Math.abs(d) < 1e-14) return values[i];
+    const q = weights[i] / d;
+    num += q * values[i];
+    den += q;
+  }
+  return num / den;
+}
+
+/** Keep `count` local peaks of the error that alternate in sign. */
+function pickExtrema(error, edges, count) {
+  const peaks = [];
+  for (let i = 0; i < error.length; i++) {
+    const s = Math.sign(error[i]) || 1;
+    const before = edges.first.has(i) ? -Infinity : s * error[i - 1];
+    const after = edges.last.has(i) ? -Infinity : s * error[i + 1];
+    if (s * error[i] >= before && s * error[i] > after) peaks.push(i);
+  }
+  // Neighbouring peaks of the same sign: keep the larger.
+  const alternating = [];
+  for (const i of peaks) {
+    const last = alternating.at(-1);
+    if (last !== undefined && Math.sign(error[last]) === Math.sign(error[i])) {
+      if (Math.abs(error[i]) > Math.abs(error[last])) alternating[alternating.length - 1] = i;
+    } else alternating.push(i);
+  }
+  // Too many: drop the weakest, keeping the alternation.
+  while (alternating.length > count) {
+    let weakest = 0;
+    for (let j = 1; j < alternating.length; j++) {
+      if (Math.abs(error[alternating[j]]) < Math.abs(error[alternating[weakest]])) weakest = j;
+    }
+    const atEnd = weakest === 0 || weakest === alternating.length - 1;
+    if (atEnd) alternating.splice(weakest, 1);
+    else if (alternating.length - count === 1) {
+      // Only one to drop: take whichever end is weaker.
+      const first = Math.abs(error[alternating[0]]), end = Math.abs(error[alternating.at(-1)]);
+      if (first < end) alternating.shift(); else alternating.pop();
+    } else {
+      const left = Math.abs(error[alternating[weakest - 1]]);
+      const right = Math.abs(error[alternating[weakest + 1]]);
+      alternating.splice(left < right ? weakest - 1 : weakest, 2);
+    }
+  }
+  return alternating;
+}
+
+/**
+ * @param {{numtaps: number, bands: number[][], desired: number[], weight: number[],
+ *          fs: number, gridDensity?: number, maxIterations?: number}} spec
+ *        bands are [from, to] pairs in Hz
+ * @returns {{taps: Float64Array, ripple: number, iterations: number, converged: boolean}}
+ */
+export function remez(spec) {
+  const { numtaps, bands, desired, weight, fs, gridDensity = 32, maxIterations = 60 } = spec;
+  checkSpec(spec);
+  const even = numtaps % 2 === 0;
+  const L = even ? numtaps / 2 - 1 : (numtaps - 1) / 2;
+  const count = L + 2;
+
+  // A dense grid over the bands, holding the target and weight at each point.
+  const step = Math.PI / (gridDensity * (L + 1));
+  const omega = [], D = [], W = [];
+  const edges = { first: new Set(), last: new Set() };
+  bands.forEach(([lo, hi], b) => {
+    const from = (2 * Math.PI * lo) / fs;
+    let to = (2 * Math.PI * hi) / fs;
+    if (even) to = Math.min(to, Math.PI - step); // cos(ω/2) is zero at ω = π
+    const n = Math.max(1, Math.ceil((to - from) / step));
+    edges.first.add(omega.length);
+    for (let i = 0; i <= n; i++) {
+      const w = from + ((to - from) * i) / n;
+      const q = even ? Math.cos(w / 2) : 1;
+      omega.push(w);
+      D.push(desired[b] / q);
+      W.push(weight[b] * q);
+    }
+    edges.last.add(omega.length - 1);
+  });
+  if (omega.length < count) throw new Error('The bands are too narrow for this many taps');
+  const x = omega.map(Math.cos);
+
+  let chosen = Array.from({ length: count }, (_, k) => Math.round((k * (omega.length - 1)) / (count - 1)));
+  let nodes, weights, values, delta = 0, converged = false, iterations = 0;
+  const error = new Float64Array(omega.length);
+
+  while (iterations < maxIterations && !converged) {
+    iterations++;
+    nodes = chosen.map((i) => x[i]);
+    const b = baryWeights(nodes);
+    let num = 0, den = 0, sign = 1;
+    for (let k = 0; k < count; k++) {
+      num += b[k] * D[chosen[k]];
+      den += (sign * b[k]) / W[chosen[k]];
+      sign = -sign;
+    }
+    delta = num / den;
+    values = chosen.map((i, k) => D[i] - ((k % 2 ? -1 : 1) * delta) / W[i]);
+    weights = b;
+
+    let largest = 0;
+    for (let i = 0; i < omega.length; i++) {
+      error[i] = W[i] * (D[i] - interpolate(x[i], nodes, weights, values));
+      largest = Math.max(largest, Math.abs(error[i]));
+    }
+    const next = pickExtrema(error, edges, count);
+    const unchanged = next.length === count && next.every((v, k) => v === chosen[k]);
+    converged = unchanged || largest - Math.abs(delta) <= 1e-7 * Math.abs(delta) + 1e-13;
+    if (!converged) {
+      if (next.length < count) break; // lost the alternation: give up, report not converged
+      chosen = next;
+    }
+  }
+
+  // Sample the amplitude at numtaps points round the circle, then transform back.
+  const A = (w) => interpolate(Math.cos(w), nodes, weights, values) * (even ? Math.cos(w / 2) : 1);
+  const half = Math.floor((numtaps - 1) / 2);
+  const samples = Array.from({ length: half + 1 }, (_, k) => A((2 * Math.PI * k) / numtaps));
+  const M = (numtaps - 1) / 2;
+  const taps = new Float64Array(numtaps);
+  for (let n = 0; n < numtaps; n++) {
+    let v = samples[0];
+    for (let k = 1; k <= half; k++) v += 2 * samples[k] * Math.cos((2 * Math.PI * k * (n - M)) / numtaps);
+    taps[n] = v / numtaps;
+  }
+  return { taps, ripple: Math.abs(delta), iterations, converged };
+}

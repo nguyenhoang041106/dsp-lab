@@ -23,3 +23,10 @@ without approval and any of them can be changed.
 - **Noise is seeded**, so the same settings always give the same signal and a result can be reproduced.
 - **Spectrum values are real amplitudes:** a sine of amplitude 1 reads 0 dB whatever the window, so plots can be compared between settings.
 - **Own WAV reader** instead of the browser's decoder for `.wav`, because the browser resamples to the sound card's rate. Other formats still go through the browser.
+
+## FIR design
+
+- **Two methods:** the window method, because it is short and easy to explain, and Parks-McClellan, because it is what engineering tools use when the ripple matters.
+- **Only symmetric (linear-phase) filters, types I and II.** Differentiators and Hilbert transformers (types III and IV) are left out; the four usual filter shapes do not need them.
+- **Parks-McClellan uses a grid density of 32**, twice SciPy's default, and barycentric weights rescaled through logarithms so that long filters do not overflow.
+- **Even lengths are refused for highpass and bandstop** instead of being silently lengthened, and the error says why.
