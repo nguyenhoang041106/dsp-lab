@@ -85,3 +85,20 @@ test('remez refuses bands that overlap or an even-length filter that must pass N
   assert.throws(() => remez({ ...c, bands: [[0, 2000], [1500, 4000]] }), /band/i);
   assert.throws(() => remez({ ...c, desired: [0, 1], bands: [[0, 1000], [1500, 4000]] }), /odd/);
 });
+
+test('a long, very deep design has no error peaks hiding between grid points', () => {
+  // Found by the randomised cross-check: with 32 grid points per term the true
+  // peak near a band edge was 2 % above what the exchange saw.
+  const c = { numtaps: 141, bands: [[0, 0.19], [0.253, 0.5]], desired: [1, 0], weight: [1, 10], fs: 1 };
+  const r = remez(c);
+  const e = errorCurve(r.taps, c);
+  const fine = e.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  assert.ok(fine <= 1.005 * r.ripple, `true peak ${fine} against reported ${r.ripple}`);
+});
+
+test('converges when an evenly spaced first guess would be degenerate', () => {
+  // Another case from the randomised cross-check.
+  const c = {"numtaps": 126, "bands": [[0.0, 0.03721044801067544], [0.09815169058451473, 0.5]], "desired": [1, 0], "weight": [1, 1.0], "fs": 1.0};
+  const r = remez(c);
+  assert.ok(r.converged, `stopped after ${r.iterations} iterations`);
+});

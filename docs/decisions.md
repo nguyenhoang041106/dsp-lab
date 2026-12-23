@@ -30,3 +30,16 @@ without approval and any of them can be changed.
 - **Only symmetric (linear-phase) filters, types I and II.** Differentiators and Hilbert transformers (types III and IV) are left out; the four usual filter shapes do not need them.
 - **Parks-McClellan uses a grid density of 32**, twice SciPy's default, and barycentric weights rescaled through logarithms so that long filters do not overflow.
 - **Even lengths are refused for highpass and bandstop** instead of being silently lengthened, and the error says why.
+
+## IIR design
+
+- **Analog prototype, frequency substitution, bilinear transform, biquads.** It is the textbook route and the one SciPy follows, so every stage can be explained and compared.
+- **Filters are kept as zeros, poles and gain**, and run as second-order sections. Expanding a high-order filter into one long polynomial loses the poles to rounding.
+- **Elliptic filters use Landen's transformation** (Orfanidis's notes), which needs only a short loop, not a special-function library.
+- **Sections are compared with SciPy by their response**, not coefficient by coefficient, because more than one pairing of poles and zeros is correct.
+- **Orders are limited to 24** (48 poles for bandpass). Higher orders are a sign the specification should change or an FIR filter should be used.
+
+## What the randomised cross-check changed
+
+- **Parks-McClellan grid density went from 32 to 64.** A peak midway between grid points was 2 % above what the exchange saw.
+- **The starting frequencies now come from a half-length solution.** With the denser grid, evenly spaced starts made the first error size collapse to round-off on some deep designs (about 4 in 300). A start crowded towards the band edges was tried first and was much worse (56 in 300), so it was dropped.

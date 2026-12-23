@@ -99,29 +99,18 @@ function pickExtrema(error, edges, count) {
   return alternating;
 }
 
-/**
- * @param {{numtaps: number, bands: number[][], desired: number[], weight: number[],
- *          fs: number, gridDensity?: number, maxIterations?: number}} spec
- *        bands are [from, to] pairs in Hz
- * @returns {{taps: Float64Array, ripple: number, iterations: number, converged: boolean}}
- */
-export function remez(spec) {
-  const { numtaps, bands, desired, weight, fs, gridDensity = 32, maxIterations = 60 } = spec;
-  checkSpec(spec);
-  const even = numtaps % 2 === 0;
-  const L = even ? numtaps / 2 - 1 : (numtaps - 1) / 2;
-  const count = L + 2;
-
-  // A dense grid over the bands, holding the target and weight at each point.
+/** A dense grid over the bands, holding the target and weight at each point. */
+function makeGrid({ bands, desired, weight, fs, gridDensity = 64 }, L, even) {
   const step = Math.PI / (gridDensity * (L + 1));
-  const omega = [], D = [], W = [];
+  const omega = [], D = [], W = [], ranges = [];
   const edges = { first: new Set(), last: new Set() };
   bands.forEach(([lo, hi], b) => {
     const from = (2 * Math.PI * lo) / fs;
     let to = (2 * Math.PI * hi) / fs;
     if (even) to = Math.min(to, Math.PI - step); // cos(ω/2) is zero at ω = π
     const n = Math.max(1, Math.ceil((to - from) / step));
-    edges.first.add(omega.length);
+    const start = omega.length;
+    edges.first.add(start);
     for (let i = 0; i <= n; i++) {
       const w = from + ((to - from) * i) / n;
       const q = even ? Math.cos(w / 2) : 1;
@@ -130,30 +119,33 @@ export function remez(spec) {
       W.push(weight[b] * q);
     }
     edges.last.add(omega.length - 1);
+    ranges.push([start, omega.length - 1]);
   });
-  if (omega.length < count) throw new Error('The bands are too narrow for this many taps');
-  const x = omega.map(Math.cos);
+  return { omega, x: omega.map(Math.cos), D, W, edges, ranges };
+}
 
-  let chosen = Array.from({ length: count }, (_, k) => Math.round((k * (omega.length - 1)) / (count - 1)));
+/** Run the exchange from a given set of starting grid points. */
+function exchange({ x, D, W, edges }, start, maxIterations) {
+  const count = start.length;
+  let chosen = start;
   let nodes, weights, values, delta = 0, converged = false, iterations = 0;
-  const error = new Float64Array(omega.length);
+  const error = new Float64Array(x.length);
 
   while (iterations < maxIterations && !converged) {
     iterations++;
     nodes = chosen.map((i) => x[i]);
-    const b = baryWeights(nodes);
+    weights = baryWeights(nodes);
     let num = 0, den = 0, sign = 1;
     for (let k = 0; k < count; k++) {
-      num += b[k] * D[chosen[k]];
-      den += (sign * b[k]) / W[chosen[k]];
+      num += weights[k] * D[chosen[k]];
+      den += (sign * weights[k]) / W[chosen[k]];
       sign = -sign;
     }
     delta = num / den;
     values = chosen.map((i, k) => D[i] - ((k % 2 ? -1 : 1) * delta) / W[i]);
-    weights = b;
 
     let largest = 0;
-    for (let i = 0; i < omega.length; i++) {
+    for (let i = 0; i < x.length; i++) {
       error[i] = W[i] * (D[i] - interpolate(x[i], nodes, weights, values));
       largest = Math.max(largest, Math.abs(error[i]));
     }
@@ -165,6 +157,78 @@ export function remez(spec) {
       chosen = next;
     }
   }
+  return { chosen, nodes, weights, values, delta, converged, iterations };
+}
+
+/** Grid points spread evenly over all the bands. */
+const evenStart = (grid, count) =>
+  Array.from({ length: count }, (_, k) => Math.round((k * (grid.x.length - 1)) / (count - 1)));
+
+/** Stretch the answer of a shorter filter into a starting set for a longer one. */
+function stretchedStart(grid, count, shorter) {
+  const perBand = grid.ranges.map((_, b) => shorter.frequencies.filter((f) => f.band === b).map((f) => f.w));
+  const total = shorter.frequencies.length;
+  const chosen = new Set();
+  let done = 0, before = 0;
+  grid.ranges.forEach(([first, last], b) => {
+    const known = perBand[b];
+    done += known.length;
+    const upTo = Math.round((count * done) / total);
+    const n = upTo - before;
+    before = upTo;
+    for (let i = 0; i < n && known.length; i++) {
+      const t = n === 1 ? 0 : (i * (known.length - 1)) / (n - 1);
+      const j = Math.floor(t);
+      const w = known[j] + (t - j) * ((known[j + 1] ?? known[j]) - known[j]);
+      const span = grid.omega[last] - grid.omega[first];
+      const at = first + Math.round(((w - grid.omega[first]) / (span || 1)) * (last - first));
+      chosen.add(Math.max(first, Math.min(last, at)));
+    }
+  });
+  // Rounding can land two points on one grid index: fill up from unused ones.
+  for (let i = 0; chosen.size < count && i < grid.x.length; i++) chosen.add(i);
+  return [...chosen].sort((a, b) => a - b);
+}
+
+/**
+ * Solve for degree L. The starting frequencies matter: evenly spaced ones can
+ * make δ vanish into round-off on demanding designs. So first solve the problem
+ * at half the degree (recursively) and stretch its answer; fall back to an even
+ * spread if that does not converge.
+ */
+function solve(spec, L, even) {
+  const grid = makeGrid(spec, L, even);
+  const count = L + 2;
+  if (grid.x.length < count) throw new Error('The bands are too narrow for this many taps');
+  const limit = spec.maxIterations ?? 60;
+  let result;
+  if (L > 12) {
+    const shorter = solve(spec, Math.floor(L / 2), even);
+    if (shorter.converged) result = exchange(grid, stretchedStart(grid, count, shorter), limit);
+  }
+  if (!result?.converged) {
+    const plain = exchange(grid, evenStart(grid, count), limit);
+    if (!result || plain.converged) result = plain;
+  }
+  result.frequencies = result.chosen.map((i) => ({
+    w: grid.omega[i],
+    band: grid.ranges.findIndex(([first, last]) => i >= first && i <= last),
+  }));
+  return result;
+}
+
+/**
+ * @param {{numtaps: number, bands: number[][], desired: number[], weight: number[],
+ *          fs: number, gridDensity?: number, maxIterations?: number}} spec
+ *        bands are [from, to] pairs in Hz
+ * @returns {{taps: Float64Array, ripple: number, iterations: number, converged: boolean}}
+ */
+export function remez(spec) {
+  const { numtaps } = spec;
+  checkSpec(spec);
+  const even = numtaps % 2 === 0;
+  const L = even ? numtaps / 2 - 1 : (numtaps - 1) / 2;
+  const { nodes, weights, values, delta, converged, iterations } = solve(spec, L, even);
 
   // Sample the amplitude at numtaps points round the circle, then transform back.
   const A = (w) => interpolate(Math.cos(w), nodes, weights, values) * (even ? Math.cos(w / 2) : 1);
