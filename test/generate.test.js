@@ -78,3 +78,17 @@ test('synthesize adds its parts', () => {
   near(a[100], 0.5, 1e-9);
   near(a[300], 0.25, 1e-9);
 });
+
+test('the melody is a run of notes at their equal-tempered pitches', () => {
+  const rate = 8000;
+  const x = synthesize([{ type: 'melody', amp: 0.5 }], { fs: rate, duration: 2 });
+  const pitch = (from) => {
+    const block = x.slice(from, from + 2000);
+    let crossings = 0;
+    for (let i = 1; i < block.length; i++) if (block[i - 1] < 0 && block[i] >= 0) crossings++;
+    return (crossings * rate) / block.length;
+  };
+  near(pitch(0), 261.63, 4, 'first note is middle C');
+  near(pitch(rate * 0.25), 329.63, 6, "second note is E");
+  assert.ok(Math.max(...x.map(Math.abs)) <= 0.5 + 1e-12);
+});

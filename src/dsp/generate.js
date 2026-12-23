@@ -112,6 +112,24 @@ export function pinkNoise({ amp = 1, length, seed = 1 }) {
   return x;
 }
 
+const NOTES = [0, 4, 7, 12, 7, 4, 2, 5, 9, 14, 9, 5]; // semitones above middle C
+
+/** A repeating run of quarter-second notes, faded in and out to avoid clicks. */
+function melody({ amp, fs, length }) {
+  const x = new Float64Array(length);
+  const each = Math.round(fs / 4);
+  let phase = 0;
+  for (let n = 0; n < length; n++) {
+    const note = Math.floor(n / each);
+    const freq = 261.626 * 2 ** (NOTES[note % NOTES.length] / 12);
+    const into = n - note * each;
+    const fade = Math.min(1, into / (fs / 200), (each - into) / (fs / 50));
+    phase += (TAU * freq) / fs;
+    x[n] = amp * fade * Math.sin(phase);
+  }
+  return x;
+}
+
 /** Add up a list of parts such as {type: 'sine', freq: 440, amp: 0.5}. */
 export function synthesize(parts, { fs, duration }) {
   const length = Math.max(1, Math.round(fs * duration));
@@ -121,6 +139,8 @@ export function synthesize(parts, { fs, duration }) {
     let x;
     if (part.type === 'chirp') {
       x = chirp({ f0: part.freq, f1: part.freq2, amp, fs, length, method: part.method });
+    } else if (part.type === 'melody') {
+      x = melody({ amp, fs, length });
     } else if (part.type === 'white') {
       x = whiteNoise({ amp, length, seed: part.seed ?? index + 1 });
     } else if (part.type === 'pink') {
