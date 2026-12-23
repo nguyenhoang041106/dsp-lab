@@ -6,3 +6,4 @@
 | 2. Signals, amplitude spectrum, Welch density, STFT, WAV | done | textbook harmonic sizes, `scipy.signal.chirp` and `welch`, WAV files written by SciPy |
 | 3. FIR design: window method, Kaiser estimate, Parks-McClellan | done | `firwin`, `kaiserord`, `remez`, and a direct test of the alternation theorem |
 | 4. IIR design (Butterworth, Chebyshev I and II, elliptic), filtering, responses, roots | done | SciPy zeros, poles, gain, response, order estimates, `sosfilt`, `sosfiltfilt`, `group_delay`, `numpy.roots` |
+| 5. Browser app: plots, designer, playback, record, file, export | done | looked at in Chrome at 1360 and 390 px; automated checks are milestone 6 |

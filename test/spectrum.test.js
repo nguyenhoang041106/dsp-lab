@@ -65,3 +65,14 @@ test('stft of a signal shorter than one frame still gives a frame', () => {
 test('toDb', () => {
   close(toDb([1, 0.5, 0, 10], -100), [0, -6.020599913279624, -100, 20], 1e-9);
 });
+
+test('the edge frames of a steady tone show no false broadband energy', () => {
+  // A frame hanging past the end of the signal sees an abrupt step, which
+  // smears across all frequencies and looks like something the signal contains.
+  const x = tone('sine', { freq: 500, amp: 1, fs, length: 8000 });
+  const s = stft(x, fs, { size: 256, hop: 64 });
+  const farBin = 96; // 3000 Hz
+  for (const f of [0, 1, s.frames >> 1, s.frames - 2, s.frames - 1]) {
+    assert.ok(s.data[f * s.bins + farBin] < 1e-4, `frame ${f}: ${s.data[f * s.bins + farBin]}`);
+  }
+});

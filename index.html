@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <title>DSP lab</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 8c2-8 4-8 6 0s4 8 8 0' fill='none' stroke='%23257de0' stroke-width='2'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="top">
+    <h1>DSP lab</h1>
+    <label class="preset">Example
+      <select id="preset"></select>
+    </label>
+  </header>
+  <p id="lesson" class="lesson"></p>
+
+  <section class="chain" aria-label="Signal chain">
+    <div class="block">
+      <p class="sym"><i>x</i>[<i>n</i>]</p>
+      <p id="inputSummary" class="summary" aria-live="polite"></p>
+      <div class="actions">
+        <button id="playIn" class="key-in">Play input</button>
+        <button id="saveIn" class="quiet">Save WAV</button>
+      </div>
+    </div>
+    <div class="wire" aria-hidden="true"></div>
+    <div class="block filter-block">
+      <p class="sym"><i>H</i>(<i>z</i>)</p>
+      <canvas id="mini" role="img" aria-label="Shape of the filter's magnitude response"></canvas>
+      <p id="filterSummary" class="summary" aria-live="polite"></p>
+    </div>
+    <div class="wire" aria-hidden="true"></div>
+    <div class="block">
+      <p class="sym"><i>y</i>[<i>n</i>]</p>
+      <p id="outputSummary" class="summary" aria-live="polite"></p>
+      <div class="actions">
+        <button id="playOut" class="key-out">Play filtered</button>
+        <button id="saveOut" class="quiet">Save WAV</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="transport">
+    <button id="stop" disabled>Stop</button>
+    <label class="check"><input type="checkbox" id="loop"> Loop</label>
+    <label class="volume">Volume <input type="range" id="volume" min="0" max="100" value="40"></label>
+    <span id="playNote" class="note" role="status"></span>
+  </div>
+
+  <main class="bench">
+    <aside class="controls">
+      <details id="sourcePanel" open>
+        <summary>Signal</summary>
+        <div class="tabs" role="group" aria-label="Where the signal comes from">
+          <button data-tab="make" aria-pressed="true">Make</button>
+          <button data-tab="record" aria-pressed="false">Record</button>
+          <button data-tab="file" aria-pressed="false">Open file</button>
+        </div>
+
+        <div data-panel="make">
+          <ol id="parts" class="parts"></ol>
+          <button id="addPart">Add a part</button>
+          <div class="row">
+            <label>Sample rate
+              <select id="fs">
+                <option value="8000" selected>8 000 Hz</option>
+                <option value="16000">16 000 Hz</option>
+                <option value="44100">44 100 Hz</option>
+                <option value="48000">48 000 Hz</option>
+              </select>
+            </label>
+            <label>Length (s)
+              <input type="number" id="duration" min="0.05" max="10" step="0.5" value="2">
+            </label>
+          </div>
+        </div>
+
+        <div data-panel="record" hidden>
+          <p class="hint">Records up to 20 seconds from the microphone. The audio stays in this page.</p>
+          <button id="record">Start recording</button>
+          <meter id="level" min="0" max="1" value="0" aria-label="Input level"></meter>
+          <p id="recordNote" class="note" role="status"></p>
+        </div>
+
+        <div data-panel="file" hidden>
+          <label>Audio file (WAV, or a format your browser can play)
+            <input type="file" id="file" accept="audio/*,.wav">
+          </label>
+          <p id="fileNote" class="note" role="status"></p>
+        </div>
+      </details>
+
+      <details id="filterPanel" open>
+        <summary>Filter</summary>
+        <form id="filterForm" autocomplete="off" novalidate>
+          <label>Design method
+            <select name="method">
+              <option value="iir">IIR (analog prototype + bilinear)</option>
+              <option value="firwin">FIR, window method</option>
+              <option value="remez">FIR, Parks-McClellan</option>
+              <option value="none">No filter</option>
+            </select>
+          </label>
+          <div data-show="method:iir,firwin,remez">
+            <label>Shape
+              <select name="type">
+                <option value="lowpass">Lowpass</option>
+                <option value="highpass">Highpass</option>
+                <option value="bandpass">Bandpass</option>
+                <option value="bandstop">Bandstop</option>
+              </select>
+            </label>
+            <div class="row">
+              <label><span><span data-label="f1">Cutoff</span> (Hz)</span><input type="number" name="f1" min="1" step="10"></label>
+              <label data-show="type:bandpass,bandstop">Upper cutoff (Hz)<input type="number" name="f2" min="1" step="10"></label>
+            </div>
+          </div>
+
+          <div data-show="method:iir">
+            <label>Family
+              <select name="family">
+                <option value="butter">Butterworth</option>
+                <option value="cheby1">Chebyshev I</option>
+                <option value="cheby2">Chebyshev II</option>
+                <option value="ellip">Elliptic</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" name="auto"> Choose the order from a specification</label>
+            <div data-show="auto:false">
+              <label>Order<input type="number" name="order" min="1" max="24" step="1"></label>
+            </div>
+            <div class="row" data-show="auto:true">
+              <label>Stop edge (Hz)<input type="number" name="stop1" min="1" step="10"></label>
+              <label data-show="type:bandpass,bandstop">Upper stop edge (Hz)<input type="number" name="stop2" min="1" step="10"></label>
+            </div>
+            <div class="row">
+              <label data-ripple="rp">Pass ripple (dB)<input type="number" name="rp" min="0.01" step="0.1"></label>
+              <label data-ripple="rs">Stop attenuation (dB)<input type="number" name="rs" min="1" step="5"></label>
+            </div>
+          </div>
+
+          <div data-show="method:firwin">
+            <label class="check"><input type="checkbox" name="auto"> Choose the length from a specification (Kaiser)</label>
+            <div data-show="auto:false">
+              <div class="row">
+                <label>Taps<input type="number" name="numtaps" min="3" max="1001" step="2"></label>
+                <label>Window
+                  <select name="window">
+                    <option value="boxcar">Rectangular</option>
+                    <option value="hann">Hann</option>
+                    <option value="hamming">Hamming</option>
+                    <option value="blackman">Blackman</option>
+                    <option value="blackmanharris">Blackman-Harris</option>
+                    <option value="kaiser">Kaiser</option>
+                  </select>
+                </label>
+              </div>
+              <label data-show="window:kaiser">Kaiser beta<input type="number" name="beta" min="0" max="20" step="0.5"></label>
+            </div>
+            <div class="row" data-show="auto:true">
+              <label>Transition width (Hz)<input type="number" name="width" min="1" step="10"></label>
+              <label>Stop attenuation (dB)<input type="number" name="rs" min="8" step="5"></label>
+            </div>
+          </div>
+
+          <div data-show="method:remez">
+            <div class="row">
+              <label>Taps<input type="number" name="numtaps" min="3" max="501" step="2"></label>
+              <label>Transition width (Hz)<input type="number" name="width" min="1" step="10"></label>
+            </div>
+            <label>Stop-band weight<input type="number" name="stopWeight" min="0.001" step="1"></label>
+          </div>
+
+          <div data-show="method:iir,firwin,remez">
+            <label class="check"><input type="checkbox" name="removeDelay"> Remove the filter's delay</label>
+          </div>
+        </form>
+        <p id="filterError" class="error" role="alert"></p>
+        <p id="filterNotes" class="note" role="status"></p>
+      </details>
+    </aside>
+
+    <div class="plots">
+      <section>
+        <div class="head">
+          <h2>Waveform</h2>
+          <ul class="legend"><li class="in">Input</li><li class="out">Filtered</li></ul>
+          <div class="tools">
+            <label>Show
+              <select id="span">
+                <option value="0.005">5 ms</option>
+                <option value="0.02" selected>20 ms</option>
+                <option value="0.1">100 ms</option>
+                <option value="1">1 s</option>
+                <option value="0">Everything</option>
+              </select>
+            </label>
+            <label>Position <input type="range" id="position" min="0" max="1000" value="100"></label>
+          </div>
+        </div>
+        <div id="wave" class="chart"></div>
+      </section>
+
+      <section>
+        <div class="head">
+          <h2>Spectrum</h2>
+          <ul class="legend"><li class="in">Input</li><li class="out">Filtered</li></ul>
+          <div class="tools">
+            <label>Window
+              <select id="specWindow">
+                <option value="boxcar">Rectangular</option>
+                <option value="hann" selected>Hann</option>
+                <option value="blackmanharris">Blackman-Harris</option>
+                <option value="flattop">Flat top</option>
+              </select>
+            </label>
+            <label>Block
+              <select id="specSize">
+                <option value="256">256</option>
+                <option value="1024">1 024</option>
+                <option value="4096" selected>4 096</option>
+                <option value="16384">16 384</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="logFreq"> Log frequency</label>
+          </div>
+        </div>
+        <div id="spectrum" class="chart"></div>
+        <details class="table">
+          <summary>Strongest tones, before and after</summary>
+          <table id="peaks">
+            <thead><tr><th scope="col">Frequency (Hz)</th><th scope="col">Input (dB)</th><th scope="col">Filtered (dB)</th><th scope="col">Change (dB)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </details>
+      </section>
+
+      <section>
+        <div class="head">
+          <h2>Spectrogram</h2>
+          <div class="tools">
+            <label>Frame
+              <select id="frame">
+                <option value="128">128</option>
+                <option value="256" selected>256</option>
+                <option value="512">512</option>
+                <option value="1024">1 024</option>
+                <option value="2048">2 048</option>
+              </select>
+            </label>
+            <span class="ramp" aria-hidden="true">−90 dB <b></b> 0 dB</span>
+          </div>
+        </div>
+        <h3>Input</h3>
+        <div id="gramIn" class="gram"></div>
+        <h3>Filtered</h3>
+        <div id="gramOut" class="gram"></div>
+      </section>
+
+      <section id="responseSection">
+        <div class="head">
+          <h2>Filter response</h2>
+          <div class="tools">
+            <label>Show
+              <select id="view">
+                <option value="magnitude">Gain (dB)</option>
+                <option value="phase">Phase (degrees)</option>
+                <option value="delay">Group delay (samples)</option>
+                <option value="impulse">Impulse response</option>
+                <option value="step">Step response</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <p id="measured" class="note"></p>
+        <div class="response">
+          <div id="response" class="chart"></div>
+          <figure>
+            <div id="polezero" class="chart"></div>
+            <figcaption>Poles <span aria-hidden="true">×</span> and zeros <span aria-hidden="true">○</span> in the z-plane</figcaption>
+          </figure>
+        </div>
+        <details class="table">
+          <summary>Coefficients</summary>
+          <div class="actions">
+            <label>Format
+              <select id="exportFormat">
+                <option value="c">C (for a microcontroller)</option>
+                <option value="python">Python</option>
+                <option value="json">JSON</option>
+              </select>
+            </label>
+            <button id="copy">Copy</button>
+            <span id="copyNote" class="note" role="status"></span>
+          </div>
+          <pre id="coefficients" tabindex="0"></pre>
+        </details>
+      </section>
+    </div>
+  </main>
+
+  <noscript><p class="error">This page needs JavaScript.</p></noscript>
+  <script type="module" src="src/ui/main.js"></script>
+</body>
+</html>

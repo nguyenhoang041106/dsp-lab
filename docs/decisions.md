@@ -43,3 +43,14 @@ without approval and any of them can be changed.
 
 - **Parks-McClellan grid density went from 32 to 64.** A peak midway between grid points was 2 % above what the exchange saw.
 - **The starting frequencies now come from a half-length solution.** With the denser grid, evenly spaced starts made the first error size collapse to round-off on some deep designs (about 4 in 300). A start crowded towards the band edges was tried first and was much worse (56 in 300), so it was dropped.
+
+## The page
+
+- **Laid out as the signal chain** `x[n] → H(z) → y[n]`, so the two play buttons sit where their signals are. The filter block draws the shape of its own response.
+- **Blue is always the input and orange always the filtered signal.** The pair comes from a palette checked for colour-blind separation. The spectrogram uses one hue from pale to dark.
+- **Own canvas plots**, about 200 lines, instead of a chart library: no dependency, and dense signals are drawn as the range covered in each pixel column so that no peak is skipped.
+- **The spectrum view is averaged over blocks** by default. A single long FFT of noise is unreadably ragged.
+- **Spectrogram frames near the ends are slid inwards** instead of padded with zeros, which showed a false broadband flash at the end of every signal.
+- **Both sides are turned down by the same amount** when either would clip, so their loudness can still be compared.
+- **Recording switches off echo cancellation, noise suppression and automatic gain**, which would otherwise filter the signal before the lab sees it. Recordings stop at 20 s and never leave the page.
+- **A filter that cannot be designed leaves the last working one in place** and says so, so the plots do not blank while a number is half typed.

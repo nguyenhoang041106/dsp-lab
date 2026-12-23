@@ -81,8 +81,9 @@ export function welch(x, fs, { segment = 1024, overlap = segment >> 1, window = 
 /**
  * Short-time Fourier transform: the amplitude spectrum of successive windowed
  * frames. `data[frame * bins + k]` is the amplitude of bin k in that frame.
- * Frames are centred: frame f is centred on sample f·hop, with zeros beyond
- * the ends of the signal.
+ * Frame f is centred on sample f·hop. Near the ends the frame is slid inwards so
+ * that it stays inside the signal: a frame half full of zeros would show the
+ * sudden start or stop as energy at every frequency.
  */
 export function stft(x, fs, { size = 1024, hop = size >> 2, window = 'hann' } = {}) {
   if (!isPowerOfTwo(size)) throw new Error('stft: frame size must be a power of two');
@@ -93,10 +94,10 @@ export function stft(x, fs, { size = 1024, hop = size >> 2, window = 'hann' } = 
   const data = new Float32Array(frames * bins);
   const re = new Float64Array(size), im = new Float64Array(size);
   for (let f = 0; f < frames; f++) {
-    const start = f * hop - (size >> 1);
+    const start = Math.max(0, Math.min(f * hop - (size >> 1), x.length - size));
     for (let n = 0; n < size; n++) {
       const i = start + n;
-      re[n] = i >= 0 && i < x.length ? x[i] * w[n] : 0;
+      re[n] = i < x.length ? x[i] * w[n] : 0; // short signals are zero-padded
       im[n] = 0;
     }
     radix2(re, im);
