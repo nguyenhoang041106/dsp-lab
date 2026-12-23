@@ -70,6 +70,21 @@ export function sosFilter(sos, x, state) {
   return y;
 }
 
+/**
+ * The same equation with one long numerator and denominator (a[0] = 1). Used to
+ * show why high-order filters are not run this way.
+ */
+export function directFilter({ b, a }, x) {
+  const y = new Float64Array(x.length);
+  for (let n = 0; n < x.length; n++) {
+    let v = 0;
+    for (let k = 0; k < b.length && k <= n; k++) v += b[k] * x[n - k];
+    for (let k = 1; k < a.length && k <= n; k++) v -= a[k] * y[n - k];
+    y[n] = v;
+  }
+  return y;
+}
+
 /** The state each section settles into for a constant input of 1. */
 function steadyState(sos) {
   let level = 1;

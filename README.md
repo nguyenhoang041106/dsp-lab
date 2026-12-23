@@ -16,6 +16,7 @@ Running it needs no install and no build step, only Node for the small local ser
 - **Views:** waveform, averaged amplitude spectrum with a table of the strongest tones, spectrograms of input and output.
 - **Filters:** FIR by the window method or Parks-McClellan; IIR Butterworth, Chebyshev I and II, or elliptic; lowpass, highpass, bandpass and bandstop. Give a cutoff and a size, or a specification and let the lab choose the size.
 - **Filter views:** gain, phase, group delay, impulse and step response, poles and zeros.
+- **Rounding study:** see what float32 or 8 to 24-bit fixed-point coefficients do to a filter, and why IIR filters are run as biquads.
 - **Take it away:** play either side, save it as WAV, or copy the coefficients as C, Python or JSON.
 
 Eight built-in examples each show one idea. Start with the list at the top right.
@@ -37,4 +38,4 @@ Eight built-in examples each show one idea. Start with the list at the top right
 
 ## What it does not do
 
-No real-time filtering of the live microphone, no differentiators or Hilbert transformers, no fixed-point or quantisation study, no adaptive filters, and no multirate processing. Stereo files are read as their first channel. It is a learning tool, not a replacement for SciPy or MATLAB.
+No real-time filtering of the live microphone, no differentiators or Hilbert transformers, no simulation of fixed-point arithmetic (only the coefficients are rounded), no adaptive filters, and no multirate processing. Stereo files are read as their first channel. It is a learning tool, not a replacement for SciPy or MATLAB.

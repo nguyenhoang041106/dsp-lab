@@ -58,3 +58,11 @@ without approval and any of them can be changed.
 ## Automation
 
 - **A tests workflow and a Pages workflow are included** (`.github/workflows/`), as in `circuit-lab`. Neither has run: nothing was pushed. Publishing the site is started by hand.
+
+## Rounding study (first improvement after the core)
+
+- **Why this one:** it is the step between designing a filter and running it on a microcontroller, and it can be checked exactly.
+- **Coefficients only.** Simulating fixed-point arithmetic (rounding of products, overflow, limit cycles) depends on the processor and the code structure, so it is named as not done.
+- **One power-of-two scale per group** (FIR taps; each biquad's numerator and denominator separately). One scale for a whole section would round a small overall gain to zero and make the result look worse than a real implementation.
+- **A pole within 1e-7 of the unit circle counts as unstable.** One rounded design put a pole exactly on the circle, where the last digit of the root finder decided the verdict.
+- **It changes the response plot only**, not the sound or the exported code, and the page says so.

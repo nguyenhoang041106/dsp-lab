@@ -263,7 +263,19 @@
       <section id="responseSection">
         <div class="head">
           <h2>Filter response</h2>
+          <ul class="legend" id="roundedLegend" hidden><li class="out">Full precision</li><li class="rounded">Rounded</li></ul>
           <div class="tools">
+            <label>Coefficients
+              <select id="precision">
+                <option value="">Full precision</option>
+                <option value="float32">float32</option>
+                <option value="24">24-bit fixed</option>
+                <option value="16">16-bit fixed</option>
+                <option value="12">12-bit fixed</option>
+                <option value="8">8-bit fixed</option>
+              </select>
+            </label>
+            <label class="check" id="directRow"><input type="checkbox" id="direct"> As one polynomial</label>
             <label>Show
               <select id="view">
                 <option value="magnitude">Gain (dB)</option>
@@ -275,6 +287,7 @@
             </label>
           </div>
         </div>
+        <p class="note" id="precisionNote" role="status" hidden></p>
         <p id="measured" class="note"></p>
         <div class="response">
           <div id="response" class="chart"></div>

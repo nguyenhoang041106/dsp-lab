@@ -136,6 +136,7 @@ input[type="file"] { max-width: 100%; }
 .legend li::before { content: ""; display: inline-block; width: 16px; height: 3px; margin-right: 6px; vertical-align: middle; }
 .legend .in::before { background: var(--input); }
 .legend .out::before { background: var(--output); }
+.legend .rounded::before { background: var(--ink); }
 
 .chart { position: relative; height: 230px; }
 .gram { position: relative; height: 170px; }

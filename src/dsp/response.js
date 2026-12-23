@@ -1,6 +1,6 @@
 // What a filter does: frequency response, group delay, impulse and step
 // response. A filter is either {taps} (FIR) or {sos} (IIR).
-import { firFilter, sosFilter } from './filter.js';
+import { directFilter, firFilter, sosFilter } from './filter.js';
 
 /** Σ c[n]·e^(−jωn), and the same sum weighted by n (needed for group delay). */
 function polyAt(c, w) {
@@ -14,9 +14,11 @@ function polyAt(c, w) {
 }
 
 /** The filter as a list of numerator/denominator pairs multiplied together. */
-const factors = (filter) => (filter.taps
-  ? [{ b: filter.taps }]
-  : filter.sos.map((s) => ({ b: s.slice(0, 3), a: s.slice(3, 6) })));
+const factors = (filter) => {
+  if (filter.taps) return [{ b: filter.taps }];
+  if (filter.direct) return [filter.direct]; // one long numerator and denominator
+  return filter.sos.map((s) => ({ b: s.slice(0, 3), a: s.slice(3, 6) }));
+};
 
 /** H(e^jω) at the given frequencies in Hz. */
 export function freqResponse(filter, freqs, fs) {
@@ -63,7 +65,10 @@ export function groupDelay(filter, freqs, fs) {
   return out;
 }
 
-const run = (filter, x) => (filter.taps ? firFilter(filter.taps, x) : sosFilter(filter.sos, x));
+function run(filter, x) {
+  if (filter.taps) return firFilter(filter.taps, x);
+  return filter.direct ? directFilter(filter.direct, x) : sosFilter(filter.sos, x);
+}
 
 export function impulseResponse(filter, length) {
   const x = new Float64Array(length);

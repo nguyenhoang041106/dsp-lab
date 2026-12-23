@@ -4,6 +4,7 @@ import { averageSpectrum, findPeak, stft, toDb } from '../dsp/spectrum.js';
 import { decodeWav, encodeWav } from '../dsp/wav.js';
 import { freqResponse, groupDelay, impulseResponse, stepResponse } from '../dsp/response.js';
 import { roots } from '../dsp/roots.js';
+import { directForm, gainChangeDb, isStable, poleRadius, quantiseFilter } from '../dsp/quantise.js';
 import { applyFilter, designFilter, measureBands, specBands } from '../pipeline.js';
 import { toC, toJson, toPython } from '../export.js';
 import { createPlot } from './plot.js';
@@ -303,58 +304,94 @@ function cutoffs() {
   return s.type === 'bandpass' || s.type === 'bandstop' ? [s.f1, s.f2] : [s.f1];
 }
 
+/**
+ * The filter with rounded coefficients (or as one polynomial), to draw over the
+ * full-precision one. Null when neither is asked for, or when it is unstable.
+ */
+function roundedFilter() {
+  const { filter, fs } = state;
+  const format = $('precision').value;
+  const direct = Boolean(filter?.sos) && $('direct').checked;
+  $('directRow').hidden = !filter?.sos;
+  const note = $('precisionNote');
+  note.hidden = !filter || (!format && !direct);
+  if (note.hidden) return null;
+
+  let rounded = direct ? { direct: directForm(filter.sos) } : filter;
+  if (format) rounded = quantiseFilter(rounded, format === 'float32' ? format : Number(format));
+  const name = !format ? 'As one polynomial'
+    : `Rounded to ${format === 'float32' ? 'float32' : `${format}-bit fixed point`}${direct ? ', as one polynomial' : ''}`;
+  const radius = poleRadius(rounded);
+  const only = ' Only this plot uses them; the sound and the exported code keep full precision.';
+  if (!isStable(rounded)) {
+    note.textContent = `${name}: unstable. A pole is on or outside the unit circle (radius ${radius.toFixed(4)}), so this filter would not work.${only}`;
+    return null;
+  }
+  const change = gainChangeDb(filter, rounded, fs);
+  note.textContent = `${name}: gain moves by ${change < 0.001 ? 'less than 0.001' : `up to ${change.toFixed(3)}`} dB where it is above −60 dB`
+    + `${rounded.taps ? '' : `; outermost pole at radius ${radius.toFixed(4)}`}.${only}`;
+  return rounded;
+}
+
 function drawResponse() {
   const { filter, fs } = state;
   const view = $('view').value;
+  const rounded = roundedFilter();
+  $('roundedLegend').hidden = !rounded;
   if (!filter) {
     plots.response.draw({ series: [], x: { min: 0, max: fs / 2, label: 'Hz' }, y: { min: -100, max: 10 } });
     return;
   }
-  const series = (x, y, name) => [{ x, y, colour: '--output', name, width: 1.8 }];
+  const line = (x, y, name) => ({ x, y, colour: '--output', name, width: 1.8 });
+  const over = (x, y) => ({ x, y, colour: '--ink', name: 'Rounded', width: 1 });
   if (view === 'impulse' || view === 'step') {
     const length = responseLength(filter);
-    const y = (view === 'impulse' ? impulseResponse : stepResponse)(filter, length);
+    const respond = view === 'impulse' ? impulseResponse : stepResponse;
+    const y = respond(filter, length);
+    const other = rounded ? respond(rounded, length) : [];
     const n = Float64Array.from({ length }, (_, i) => i);
-    const lo = Math.min(0, ...y), hi = Math.max(0, ...y);
+    const lo = Math.min(0, ...y, ...other), hi = Math.max(0, ...y, ...other);
     const pad = (hi - lo || 1) * 0.08;
     plots.response.draw({
-      series: series(n, y, view === 'impulse' ? 'h[n]' : 'step'),
-      stems: length <= 220,
+      series: [line(n, y, view === 'impulse' ? 'h[n]' : 'step'), ...(rounded ? [over(n, other)] : [])],
+      stems: !rounded && length <= 220,
       x: { min: -0.5, max: length - 0.5, label: 'sample' },
       y: { min: lo - pad, max: hi + pad, digits: 4 },
     });
     return;
   }
   const freqs = Float64Array.from({ length: 2048 }, (_, i) => (i * fs) / 2 / 2047);
-  let y, range;
+  const curve = (f) => {
+    if (view === 'delay') return groupDelay(f, freqs, fs);
+    const h = freqResponse(f, freqs, fs);
+    if (view === 'magnitude') return toDb(h.re.map((v, i) => Math.hypot(v, h.im[i])), -200);
+    let turns = 0, last = 0;
+    return freqs.map((_, i) => {
+      let angle = Math.atan2(h.im[i], h.re[i]);
+      if (i && angle + turns - last > Math.PI) turns -= 2 * Math.PI;
+      if (i && angle + turns - last < -Math.PI) turns += 2 * Math.PI;
+      last = angle + turns;
+      return (last * 180) / Math.PI;
+    });
+  };
+  const y = curve(filter);
+  let range;
   if (view === 'delay') {
-    y = groupDelay(filter, freqs, fs);
     // Ignore the extreme spikes next to zeros when choosing the scale.
     const sorted = Array.from(y).filter(Number.isFinite).sort((a, b) => a - b);
     const lo = sorted[Math.floor(sorted.length * 0.01)] ?? 0;
     const hi = sorted[Math.floor(sorted.length * 0.99)] ?? 1;
     range = { min: Math.min(0, lo * 1.15), max: Math.max(1, hi * 1.15), digits: 2 };
+  } else if (view === 'phase') {
+    range = { min: Math.min(...y) - 10, max: Math.max(...y) + 10, digits: 1 };
   } else {
-    const h = freqResponse(filter, freqs, fs);
-    if (view === 'phase') {
-      let turns = 0, last = 0;
-      y = freqs.map((_, i) => {
-        let angle = Math.atan2(h.im[i], h.re[i]);
-        if (i && angle + turns - last > Math.PI) turns -= 2 * Math.PI;
-        if (i && angle + turns - last < -Math.PI) turns += 2 * Math.PI;
-        last = angle + turns;
-        return (last * 180) / Math.PI;
-      });
-      range = { min: Math.min(...y) - 10, max: Math.max(...y) + 10, digits: 1 };
-    } else {
-      y = toDb(h.re.map((v, i) => Math.hypot(v, h.im[i])), -200);
-      const asked = state.filterSettings.rs ?? 40;
-      const floor = -Math.max(80, Math.ceil((asked + 30) / 20) * 20);
-      range = { min: floor, max: Math.max(5, ...y) + 3, digits: 2 };
-    }
+    const asked = state.filterSettings.rs ?? 40;
+    const floor = -Math.max(80, Math.ceil((asked + 30) / 20) * 20);
+    range = { min: floor, max: Math.max(5, ...y) + 3, digits: 2 };
   }
+  const name = view === 'delay' ? 'samples' : view === 'phase' ? 'degrees' : 'dB';
   plots.response.draw({
-    series: series(freqs, y, view === 'delay' ? 'samples' : view === 'phase' ? 'degrees' : 'dB'),
+    series: [line(freqs, y, name), ...(rounded ? [over(freqs, curve(rounded))] : [])],
     markers: cutoffs(),
     x: { min: 0, max: fs / 2, label: 'Hz', unit: 'Hz' },
     y: range,
@@ -576,7 +613,7 @@ $('duration').addEventListener('input', () => { if ($('duration').valueAsNumber 
 for (const id of ['span', 'position']) $(id).addEventListener('input', drawWave);
 for (const id of ['specWindow', 'specSize', 'logFreq']) $(id).addEventListener('change', drawSpectrum);
 $('frame').addEventListener('change', drawSpectrograms);
-$('view').addEventListener('change', drawResponse);
+for (const id of ['view', 'precision', 'direct']) $(id).addEventListener('change', drawResponse);
 $('exportFormat').addEventListener('change', () => { $('coefficients').textContent = exportText(); $('copyNote').textContent = ''; });
 $('copy').addEventListener('click', async () => {
   try {

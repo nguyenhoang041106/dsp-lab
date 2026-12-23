@@ -14,6 +14,7 @@ The rule was to test against answers that did not come from the code under test.
 | IIR design and order estimates | SciPy zeros, poles, gain and response, `buttord` and its siblings, textbook gains at the edges, tabulated elliptic integrals |
 | Filtering, group delay, roots | `lfilter`, `sosfilt`, `sosfiltfilt`, `group_delay`, `numpy.roots` |
 | Exported C and Python | compiled with `gcc -Wall -Wextra -Werror` (or run), output compared with the lab's |
+| Rounded filters | hand-worked fixed-point values; outermost pole radius against `numpy.roots` on 120 designs (biquads within 1e-15, one polynomial within 1e-11; one design with a pole exactly on the circle) |
 | The page | Google Chrome at 1360 and 390 px wide |
 | Playback | an analyser tapped onto the speaker output |
 | Recording | a fake microphone playing a 1234 Hz tone |

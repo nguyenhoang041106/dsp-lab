@@ -88,6 +88,14 @@ Each section runs as **transposed direct form II**, which needs two memory value
 
 **Removing the delay.** For an IIR filter the lab can run the signal forwards and then backwards. The two phase shifts cancel. The gain is applied twice, and it cannot be done live because it needs the whole signal.
 
+## Rounding the coefficients (`src/dsp/quantise.js`)
+
+A microcontroller may store a coefficient in 32-bit floating point or in 16-bit fixed point. Rounding moves the poles and zeros. The "Coefficients" menu in the filter response section rounds them and draws the new response over the old one. In fixed point here, a group of numbers shares one power-of-two scale, large enough for the biggest of them: the taps of an FIR filter, or the numerator or denominator of one biquad.
+
+Try a Butterworth lowpass at 400 Hz (8000 samples a second), order 10, 16 bits. As biquads it stays stable. Tick "As one polynomial" and it becomes unstable: the same numbers, multiplied out, are far more sensitive.
+
+This rounds the coefficients only. Real fixed-point arithmetic also rounds every product and can overflow, and the lab does not simulate that.
+
 ## Filtering fast (`src/dsp/filter.js`)
 
 An FIR filter of length M costs M multiplications per sample. Multiplying transforms is the same as convolving signals, so long filters are run block by block through the FFT and the overlapping tails are added (**overlap-add**). The tests check that both ways give the same numbers.
@@ -105,6 +113,7 @@ An FIR filter of length M costs M multiplications per sample. Multiplying transf
 | `src/dsp/fir.js`, `remez.js` | the two FIR methods |
 | `src/dsp/iir.js`, `elliptic.js`, `complex.js` | IIR design |
 | `src/dsp/filter.js`, `response.js`, `roots.js` | running filters, their responses, polynomial roots |
+| `src/dsp/quantise.js` | rounding coefficients, stability |
 | `src/pipeline.js`, `export.js` | settings to filter; coefficients as C, Python, JSON |
 | `src/ui/` | plots, controls, audio, the examples |
 
@@ -143,5 +152,8 @@ Spreading the error evenly across a band, instead of making it very small in one
 **How did you test that the maths is right?**
 Against things worked out independently: the DFT definition, textbook values, SciPy on thousands of random designs, the alternation theorem, and the exported C code compiled and run against the lab's own output.
 
+**What changes on a 16-bit fixed-point processor?**
+Coefficients are rounded, which moves poles and zeros; biquads limit the damage. The arithmetic is rounded too, so you also have to choose scaling to avoid overflow, and watch for limit cycles (small oscillations that never die). The lab shows the first effect only.
+
 **What would you do next for an embedded target?**
-Study fixed-point rounding (scaling, limit cycles, coefficient quantisation) and measure the run time of the exported C on the microcontroller. The lab does neither yet.
+Simulate the fixed-point arithmetic, then run the exported C on the microcontroller and measure its run time. The lab does neither yet.

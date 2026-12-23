@@ -183,6 +183,30 @@ describe('filter designer', () => {
     await context.close();
   });
 
+  test('rounding the coefficients is described, and an unstable result is called out', async () => {
+    const { page, context, problems } = await open();
+    const note = page.locator('#precisionNote');
+    assert.equal(await note.isVisible(), false);
+    await page.selectOption('#precision', '16');
+    assert.match(await note.textContent(), /16-bit fixed point: gain moves by (less than|up to) [\d.]+ dB.*radius 0\.\d+/);
+    assert.equal(await page.locator('#roundedLegend').isVisible(), true);
+    await page.fill('[name=f1]', '400');
+    await page.fill('[name=order]', '10');
+    await settle(page);
+    assert.match(await note.textContent(), /16-bit/);
+    assert.doesNotMatch(await note.textContent(), /unstable/);
+    await page.check('#direct');
+    assert.match(await note.textContent(), /as one polynomial: unstable/);
+    assert.equal(await page.locator('#roundedLegend').isVisible(), false);
+    for (const view of ['impulse', 'step', 'delay', 'phase', 'magnitude']) await page.selectOption('#view', view);
+    await page.selectOption('[name=method]', 'firwin');
+    await settle(page);
+    assert.equal(await page.locator('#directRow').isVisible(), false);
+    assert.match(await note.textContent(), /16-bit fixed point: gain moves/);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   test('charts can be read with the keyboard and by tapping', async () => {
     const { page, context } = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await page.locator('#spectrum').focus();
