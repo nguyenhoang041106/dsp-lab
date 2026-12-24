@@ -6,6 +6,11 @@ export const fixture = (name) =>
 
 /** Assert that two number lists agree within an absolute tolerance. */
 export function close(actual, expected, tol, label = '') {
+  // Single numbers have no length, and a loop over none of them checks nothing.
+  if (typeof expected === 'number') {
+    assert.equal(typeof actual, 'number', `${label} should be a number`);
+    return near(actual, expected, tol, label);
+  }
   assert.equal(actual.length, expected.length, `${label} length`);
   for (let i = 0; i < expected.length; i++) {
     const d = Math.abs(actual[i] - expected[i]);

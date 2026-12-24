@@ -151,6 +151,9 @@ export function designFilter(s, fs) {
     if (s.auto) {
       const stopEdge = isBand(s.type) ? [s.stop1, s.stop2] : s.stop1;
       const needed = iirOrder({ family: s.family, type: s.type, passEdge: cutoff, stopEdge, fs, rp: s.rp, rs: s.rs });
+      if (!Number.isFinite(needed.order)) {
+        throw new Error('No order meets this: the pass-band ripple is too small to compute with. Ask for a larger one.');
+      }
       if (needed.order > MAX_ORDER) {
         throw new Error(`This specification needs order ${needed.order}, above the limit of ${MAX_ORDER}. `
           + 'Widen the gap between pass and stop edges, or ask for less attenuation.');
@@ -199,8 +202,8 @@ export function designFilter(s, fs) {
       weight: bands.map((b) => (b[2] ? 1 : s.stopWeight)),
     });
     if (!r.sound) {
-      throw new Error(`Parks-McClellan cannot compute a ${numtaps}-tap filter for this transition: `
-        + 'the ripple would be below what double precision can resolve. Use fewer taps or a narrower transition.');
+      throw new Error(`Parks-McClellan could not compute a sound ${numtaps}-tap filter for this transition, `
+        + 'usually because the ripple is too small for double precision. Use fewer taps or a narrower transition.');
     }
     if (!r.converged) notes.push('The exchange did not converge; the filter may not be optimal. Try fewer taps.');
     return { kind: 'fir', taps: r.taps, notes, label: `Parks-McClellan ${s.type}, ${numtaps} taps` };

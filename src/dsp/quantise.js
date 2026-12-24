@@ -5,8 +5,8 @@
 // that the largest of them just fits a signed word of `bits` bits. The groups
 // are the taps of an FIR filter, and the numerator and the denominator of each
 // biquad separately (so that a small overall gain does not round to zero).
-import { freqResponse } from './response.js';
-import { roots } from './roots.js';
+import { freqResponse, plotFrequencies } from './response.js';
+import { outermostRoot, rootsInside } from './exact.js';
 
 export function quantiseValues(values, format) {
   if (format === 'float32') return Float64Array.from(values, Math.fround);
@@ -42,19 +42,18 @@ export function directForm(sos) {
   };
 }
 
-/** Distance of the outermost pole from the origin: stable only below 1. */
-export function poleRadius(filter) {
-  if (filter.taps) return 0;
-  const denominators = filter.direct ? [filter.direct.a] : filter.sos.map((s) => s.slice(3, 6));
-  return Math.max(0, ...denominators.flatMap((a) => roots(a).map((r) => Math.hypot(r.re, r.im))));
-}
+const denominators = (filter) =>
+  (filter.taps ? [] : filter.direct ? [filter.direct.a] : filter.sos.map((s) => s.slice(3, 6)));
 
-// A pole this close to the circle is on it, as far as the root finder can tell.
-export const isStable = (filter) => poleRadius(filter) < 1 - 1e-7;
+/** Distance of the outermost pole from the origin: stable only below 1. */
+export const poleRadius = (filter) => Math.max(0, ...denominators(filter).map(outermostRoot));
+
+/** Whether every pole is inside the circle, decided exactly for these coefficients. */
+export const isStable = (filter) => denominators(filter).every(rootsInside);
 
 /** Largest change in gain (dB) over the frequencies where `full` is above −60 dB. */
 export function gainChangeDb(full, rounded, fs) {
-  const freqs = Array.from({ length: 2048 }, (_, i) => (i * fs) / 4096);
+  const freqs = plotFrequencies([full, rounded], fs);
   const a = freqResponse(full, freqs, fs), b = freqResponse(rounded, freqs, fs);
   let worst = 0;
   freqs.forEach((_, i) => {

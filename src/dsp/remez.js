@@ -164,6 +164,23 @@ function exchange({ x, D, W, edges }, start, maxIterations) {
 const evenStart = (grid, count) =>
   Array.from({ length: count }, (_, k) => Math.round((k * (grid.x.length - 1)) / (count - 1)));
 
+/**
+ * At least two points in every band and the rest shared by width. A band much
+ * narrower than the others gets none from an even spread, and then the first
+ * solution has no reason to pass anything there.
+ */
+function bandedStart(grid, count) {
+  const sizes = grid.ranges.map(([first, last]) => last - first + 1);
+  const total = sizes.reduce((s, v) => s + v, 0);
+  const share = sizes.map((n) => Math.max(Math.min(2, n), Math.floor((count * n) / total)));
+  const sum = () => share.reduce((s, v) => s + v, 0);
+  while (sum() > count) share[share.indexOf(Math.max(...share))]--;
+  const spare = () => sizes.map((n, b) => n - share[b]);
+  while (sum() < count) share[spare().indexOf(Math.max(...spare()))]++;
+  return grid.ranges.flatMap(([first, last], b) =>
+    Array.from({ length: share[b] }, (_, k) => first + Math.round((k * (last - first)) / Math.max(1, share[b] - 1))));
+}
+
 /** Stretch the answer of a shorter filter into a starting set for a longer one. */
 function stretchedStart(grid, count, shorter) {
   const perBand = grid.ranges.map((_, b) => shorter.frequencies.filter((f) => f.band === b).map((f) => f.w));
@@ -209,6 +226,10 @@ function solve(spec, L, even) {
   if (!result?.converged) {
     const plain = exchange(grid, evenStart(grid, count), limit);
     if (!result || plain.converged) result = plain;
+  }
+  if (!result.converged) {
+    const banded = exchange(grid, bandedStart(grid, count), limit);
+    if (banded.converged) result = banded;
   }
   result.frequencies = result.chosen.map((i) => ({
     w: grid.omega[i],

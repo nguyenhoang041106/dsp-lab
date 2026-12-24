@@ -47,7 +47,7 @@ export function tone(type, { freq, amp = 1, fs, length, phase = 0, aliased = fal
   if (freq === 0) return x;
   // Every harmonic below Nyquist.
   let count = Math.ceil(fs / 2 / Math.abs(freq)) - 1;
-  if (count <= DIRECT_HARMONICS) {
+  if (count <= DIRECT_HARMONICS && count * length <= DIRECT_WORK) {
     for (let k = 1; k <= count; k++) {
       const a = amp * HARMONIC[type](k);
       if (a === 0) continue;
@@ -55,7 +55,7 @@ export function tone(type, { freq, amp = 1, fs, length, phase = 0, aliased = fal
     }
     return x;
   }
-  // A low note has thousands of harmonics, too many to add up sample by sample.
+  // A low note or a long signal is too much work to add up harmonic by harmonic.
   // Build one cycle with an inverse FFT and read it with linear interpolation.
   const table = cycleTable(type, Math.min(count, MAX_HARMONICS));
   const N = table.length - 1;
@@ -69,6 +69,7 @@ export function tone(type, { freq, amp = 1, fs, length, phase = 0, aliased = fal
 }
 
 const DIRECT_HARMONICS = 256;
+const DIRECT_WORK = 5e6; // sine evaluations worth doing one by one
 const MAX_HARMONICS = 16384;
 
 /** One period of the band-limited wave, with the first sample repeated at the end. */

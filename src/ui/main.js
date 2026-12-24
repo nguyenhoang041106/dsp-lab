@@ -341,7 +341,8 @@ function roundedFilter() {
     return null;
   }
   const change = gainChangeDb(filter, rounded, fs);
-  note.textContent = `${name}: gain moves by ${change < 0.001 ? 'less than 0.001' : `up to ${change.toFixed(3)}`} dB where it is above −60 dB`
+  const moved = change < 0.001 ? 'less than 0.001' : change > 60 ? 'more than 60' : `up to ${change.toFixed(3)}`;
+  note.textContent = `${name}: gain moves by ${moved} dB where it is above −60 dB`
     + `${rounded.taps ? '' : `; outermost pole at radius ${radius.toFixed(4)}`}.${only}`;
   return rounded;
 }
