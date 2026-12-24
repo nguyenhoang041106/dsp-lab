@@ -29,6 +29,11 @@ export function stop() {
   done();
 }
 
+/** Turning looping off lets the sound run to its end. */
+export function setLoop(loop) {
+  if (playing) playing.source.loop = loop;
+}
+
 /** Play samples (at rate fs) with 5 ms fades so they start and end quietly. */
 export async function play(samples, fs, { loop = false, done = () => {} } = {}) {
   const ctx = await ready();

@@ -22,6 +22,7 @@ export function quantiseValues(values, format) {
 /** A filter of the same shape ({taps}, {sos} or {direct}) with rounded coefficients. */
 export function quantiseFilter(filter, format) {
   const q = (v) => quantiseValues(v, format);
+  if (filter.zeroPhase) return { ...quantiseFilter({ ...filter, zeroPhase: false }, format), zeroPhase: true };
   if (filter.taps) return { taps: q(filter.taps) };
   if (filter.direct) return { direct: { b: q(filter.direct.b), a: q(filter.direct.a) } };
   return { sos: filter.sos.map((s) => [...q(s.slice(0, 3)), ...q(s.slice(3, 6))]) };

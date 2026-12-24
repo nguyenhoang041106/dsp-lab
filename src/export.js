@@ -11,6 +11,7 @@ export function toJson(filter, fs) {
   const data = { description: filter.label, sampleRate: fs };
   if (filter.kind === 'fir') data.taps = Array.from(filter.taps);
   else data.sos = filter.sos;
+  if (filter.zeroPhase) data.runForwardsThenBackwards = true;
   return JSON.stringify(data, null, 2);
 }
 
@@ -22,12 +23,13 @@ export function toPython(filter, fs) {
   }
   const rows = filter.sos.map((s) => `    [${s.map(num).join(', ')}],`).join('\n');
   return `${head}# each row: b0, b1, b2, 1, a1, a2\nsos = np.array([\n${rows}\n])\n\n`
-    + 'def apply(x):\n    return signal.sosfilt(sos, x)\n';
+    + `def apply(x):\n    return signal.${filter.zeroPhase ? 'sosfiltfilt' : 'sosfilt'}(sos, x)\n`;
 }
 
 export function toC(filter, fs) {
   const head = `/* ${filter.label}, sample rate ${fs} Hz.\n`
-    + ' * Call dsp_filter_reset() once, then dsp_filter_step() for every sample. */\n';
+    + ' * Call dsp_filter_reset() once, then dsp_filter_step() for every sample.'
+    + (filter.zeroPhase ? '\n * This code runs forwards only: removing the delay needs the whole recording. */\n' : ' */\n');
   if (filter.kind === 'fir') {
     const n = filter.taps.length;
     return `${head}#define DSP_TAPS ${n}

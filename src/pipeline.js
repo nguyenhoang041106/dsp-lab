@@ -4,7 +4,7 @@ import { firWindow, kaiserOrder } from './dsp/fir.js';
 import { remez } from './dsp/remez.js';
 import { designIir, iirOrder, MAX_ORDER } from './dsp/iir.js';
 import { firFilter, sosFilter, sosFiltFilt } from './dsp/filter.js';
-import { freqResponse } from './dsp/response.js';
+import { freqResponse, plotFrequencies } from './dsp/response.js';
 
 export const MAX_TAPS = 1001;
 export const MAX_REMEZ_TAPS = 501;
@@ -34,6 +34,11 @@ export function defaultFilter() {
 
 const isBand = (type) => type === 'bandpass' || type === 'bandstop';
 const cutoffOf = (s) => (isBand(s.type) ? [s.f1, s.f2] : s.f1);
+
+/** An empty number box arrives as NaN; say which one it is. */
+function need(value, ok, message) {
+  if (!(Number.isFinite(value) && ok(value))) throw new Error(message);
+}
 
 function checkFrequencies(s, fs) {
   const list = [cutoffOf(s)].flat();
@@ -79,8 +84,10 @@ export function specBands(s, fs) {
 /** Worst loss in the pass bands and least attenuation in the stop bands, in dB. */
 export function measureBands(filter, fs, bands) {
   let low = Infinity, high = -Infinity, leak = 0;
+  const nearPoles = plotFrequencies([filter], fs, 2);
   for (const [from, to, gain] of bands) {
-    const freqs = Array.from({ length: 2001 }, (_, i) => from + ((to - from) * i) / 2000);
+    const freqs = Array.from({ length: 2001 }, (_, i) => from + ((to - from) * i) / 2000)
+      .concat(Array.from(nearPoles).filter((f) => f > from && f < to));
     const h = freqResponse(filter, freqs, fs);
     for (let i = 0; i < freqs.length; i++) {
       const mag = Math.hypot(h.re[i], h.im[i]);
@@ -130,6 +137,15 @@ export function designFilter(s, fs) {
   const notes = [];
 
   if (s.method === 'iir') {
+    if (s.auto) {
+      for (const edge of isBand(s.type) ? [s.stop1, s.stop2] : [s.stop1]) {
+        need(edge, (f) => f > 0 && f < fs / 2, `Stop edges must lie between 0 and ${fs / 2} Hz`);
+      }
+    } else {
+      need(s.order, (n) => Number.isInteger(n) && n >= 1 && n <= MAX_ORDER, `The order must be a whole number from 1 to ${MAX_ORDER}`);
+    }
+    if (s.auto || s.family === 'cheby1' || s.family === 'ellip') need(s.rp, (v) => v > 0, 'The pass-band ripple must be a number of dB above 0');
+    if (s.auto || s.family === 'cheby2' || s.family === 'ellip') need(s.rs, (v) => v > 0, 'The stop attenuation must be a number of dB above 0');
     let { order } = s;
     let cutoff = cutoffOf(s);
     if (s.auto) {
@@ -143,15 +159,20 @@ export function designFilter(s, fs) {
     }
     const d = designIir({ family: s.family, type: s.type, cutoff, fs, order, rp: s.rp, rs: s.rs });
     notes.push(...precisionNotes(d, s, cutoff, fs));
-    return { kind: 'iir', ...d, order, notes, label: `${FAMILY_NAMES[s.family]} ${s.type}, order ${order}` };
+    // Removing an IIR filter's delay means running it forwards then backwards.
+    return { kind: 'iir', ...d, order, notes, zeroPhase: Boolean(s.removeDelay), label: `${FAMILY_NAMES[s.family]} ${s.type}, order ${order}` };
   }
 
   let { numtaps, window, beta } = s;
   const kaiser = s.method === 'firwin' && s.auto;
   if (kaiser) {
     transitionBands(s, fs); // checks that the transition fits
+    need(s.rs, (v) => v >= 8 && v <= 200, 'The stop attenuation must be between 8 and 200 dB');
     ({ numtaps, beta } = kaiserOrder(s.rs, s.width, fs));
+    numtaps = Math.max(3, numtaps);
     window = 'kaiser';
+  } else if (s.method === 'firwin' && window === 'kaiser') {
+    need(beta, (v) => v >= 0 && v <= 20, 'The Kaiser beta must be between 0 and 20');
   }
   const limit = s.method === 'remez' ? MAX_REMEZ_TAPS : MAX_TAPS;
   if (!Number.isInteger(numtaps) || numtaps < 3 || numtaps > limit) {

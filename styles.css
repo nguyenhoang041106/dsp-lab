@@ -124,6 +124,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .parts li { border-bottom: 1px solid var(--rule); padding: 0 0 10px; margin-bottom: 4px; }
 .parts .remove { margin-top: 8px; }
 .hint, .note { color: var(--muted); }
+.note, .summary { overflow-wrap: anywhere; }
 .note:not(:empty) { margin-top: 8px; }
 .error:not(:empty) { color: var(--error); margin-top: 10px; font-weight: 600; }
 #level { width: 100%; margin-top: 8px; }

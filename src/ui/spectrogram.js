@@ -38,7 +38,7 @@ export function createSpectrogram(container, label) {
     const table = colourTable();
     const { frames, bins } = gram;
     const column = new Float32Array(bins);
-    const hopSeconds = gram.time(1) || duration;
+    const hopSeconds = gram.step;
     for (let c = 0; c < cols; c++) {
       // The loudest value of every bin among the frames this pixel column covers.
       const first = Math.min(frames - 1, Math.floor(((c / cols) * duration) / hopSeconds));
@@ -89,7 +89,7 @@ export function createSpectrogram(container, label) {
     readout.hidden = u < 0 || u > 1 || v < 0 || v > 1;
     if (readout.hidden) return;
     const { gram, duration, fs } = data;
-    const f = Math.min(gram.frames - 1, Math.round((u * duration) / (gram.time(1) || duration)));
+    const f = Math.min(gram.frames - 1, Math.floor((u * duration) / gram.step));
     const k = Math.round(v * (gram.bins - 1));
     const amp = gram.data[f * gram.bins + k];
     const level = amp > 0 ? Math.max(FLOOR_DB, 20 * Math.log10(amp)) : FLOOR_DB;

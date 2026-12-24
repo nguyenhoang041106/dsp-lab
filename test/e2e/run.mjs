@@ -295,6 +295,217 @@ describe('sound', () => {
   });
 });
 
+describe('what is drawn', () => {
+  /** Where the pixels of one series colour are on a chart. */
+  const inked = (page, selector, colour) => page.$eval(`${selector} canvas`, (canvas, name) => {
+    const probe = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+    probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    probe.fillRect(0, 0, 1, 1);
+    const want = probe.getImageData(0, 0, 1, 1).data;
+    const copy = Object.assign(document.createElement('canvas'), { width: canvas.width, height: canvas.height });
+    const ctx = copy.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(canvas, 0, 0);
+    const { data, width, height } = ctx.getImageData(0, 0, copy.width, copy.height);
+    let count = 0, top = height, bottom = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 120 || Math.abs(data[i] - want[0]) + Math.abs(data[i + 1] - want[1]) + Math.abs(data[i + 2] - want[2]) > 60) continue;
+      const y = Math.floor(i / 4 / width);
+      count++;
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+    return { count, top: top / height, bottom: bottom / height };
+  }, colour);
+
+  /** Point at a frequency on the spectrum and read the two values shown. */
+  async function spectrumAt(page, hz) {
+    const box = await page.locator('#spectrum canvas').last().boundingBox();
+    await page.locator('#spectrum canvas').last().hover({ position: { x: 46 + (hz / 4000) * (box.width - 56), y: box.height / 2 } });
+    const [, input, filtered] = (await page.locator('#spectrum .readout').textContent()).match(/(-?[\d.]+)Input(-?[\d.]+)Filtered/);
+    return [Number(input), Number(filtered)];
+  }
+
+  test('both series are drawn, the response curve falls, and the plotted values are the filtered ones', async () => {
+    const { page, context } = await open();
+    for (const chart of ['#wave', '#spectrum']) {
+      for (const colour of ['--input', '--output']) assert.ok((await inked(page, chart, colour)).count > 150, `${chart} ${colour}`);
+    }
+    const curve = await inked(page, '#response', '--output');
+    assert.ok(curve.count > 100 && curve.bottom - curve.top > 0.6, JSON.stringify(curve));
+    const [input, filtered] = await spectrumAt(page, 2500);
+    assert.ok(input - filtered > 30, `at 2500 Hz: input ${input}, filtered ${filtered}`);
+    const shades = await page.$eval('#gramIn canvas', (c) => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const seen = new Set();
+      for (let i = 0; i < d.length; i += 4) seen.add(d[i] * 65536 + d[i + 1] * 256 + d[i + 2]);
+      return seen.size;
+    });
+    assert.ok(shades > 100, `spectrogram has ${shades} shades`);
+    const before = await page.locator('#polezero canvas').screenshot();
+    await page.fill('[name=order]', '3');
+    await settle(page);
+    assert.notDeepEqual(await page.locator('#polezero canvas').screenshot(), before);
+    await context.close();
+  });
+
+  test('a very narrow bandpass still shows its peak', async () => {
+    const { page, context } = await open();
+    await page.selectOption('#fs', '48000');
+    await page.selectOption('[name=type]', 'bandpass');
+    await page.fill('[name=f1]', '299.5');
+    await page.fill('[name=f2]', '300.5');
+    await page.fill('[name=order]', '2');
+    await settle(page);
+    const curve = await inked(page, '#response', '--output');
+    assert.ok(curve.top < 0.12, `peak drawn ${curve.top} of the way down`);
+    await context.close();
+  });
+
+  test('removing the delay changes the figures to match, and the window controls work', async () => {
+    const { page, context, problems } = await open();
+    await page.fill('[name=f1]', '300');
+    await page.check('[name=removeDelay]');
+    await settle(page);
+    assert.match(await text(page, 'measured'), /-6\.02 dB at 300 Hz/);
+    await page.selectOption('#view', 'delay');
+    await page.selectOption('#view', 'impulse');
+    await page.locator('#responseSection summary').click();
+    await page.selectOption('#exportFormat', 'python');
+    assert.match(await text(page, 'coefficients'), /sosfiltfilt/);
+    await page.selectOption('#span', '0.005');
+    const close = await page.locator('#wave canvas').first().screenshot();
+    await page.selectOption('#span', '0.02');
+    assert.notDeepEqual(await page.locator('#wave canvas').first().screenshot(), close);
+    await page.selectOption('#span', '0');
+    assert.equal(await page.isDisabled('#position'), true);
+    await page.selectOption('#span', '0.02');
+    assert.equal(await page.isEnabled('#position'), true);
+    const wave = await page.locator('#wave canvas').first().screenshot();
+    await page.locator('#position').fill('700');
+    assert.notDeepEqual(await page.locator('#wave canvas').first().screenshot(), wave);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.click('#copy');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await text(page, 'coefficients'));
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+});
+
+describe('awkward input', () => {
+  test('the figures shown always belong to the filter shown', async () => {
+    const { page, context } = await open();
+    await page.fill('[name=f1]', '');
+    await settle(page);
+    assert.match(await text(page, 'measured'), /at 1000 Hz/);
+    await page.fill('[name=f1]', '9000');
+    await settle(page);
+    assert.match(await text(page, 'measured'), /at 1000 Hz/);
+    assert.doesNotMatch(await text(page, 'measured'), /NaN|9000/);
+    await context.close();
+  });
+
+  test('empty or absurd numbers get a sentence about the number, not an error from the code', async () => {
+    const { page, context } = await open();
+    const expectError = async (pattern) => {
+      await settle(page);
+      assert.match(await text(page, 'filterError'), pattern);
+    };
+    await page.selectOption('[name=family]', 'cheby2');
+    await page.fill('[name=rs]', '7000');
+    await expectError(/at most 200 dB/);
+    await page.selectOption('[name=method]', 'firwin');
+    await page.selectOption('[name=window]', 'kaiser');
+    await page.fill('[name=beta]', '');
+    await expectError(/beta/);
+    await page.fill('[name=beta]', '8');
+    await page.locator('[data-show="method:firwin"] [name=auto]').check();
+    await page.fill('[data-show="method:firwin"] [data-show="auto:true"] [name=rs]', '');
+    await expectError(/between 8 and 200 dB/);
+    await context.close();
+  });
+
+  test('number boxes show the value that is actually used', async () => {
+    const { page, context } = await open();
+    const amplitude = page.locator('#parts label', { hasText: 'Amplitude' }).first().locator('input');
+    await amplitude.fill('50');
+    await amplitude.blur();
+    assert.equal(await amplitude.inputValue(), '1');
+    for (const [typed, used] of [['0', '2'], ['-5', '0.05'], ['99', '10']]) {
+      await page.fill('#duration', typed);
+      await page.locator('#duration').blur();
+      assert.equal(await page.inputValue('#duration'), used, typed);
+    }
+    await context.close();
+  });
+
+  test('a long file name wraps, and a scaled save says so', async () => {
+    const { page, context } = await open({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
+    await page.selectOption('#preset', 'clicks');
+    await settle(page);
+    await Promise.all([page.waitForEvent('download'), page.click('#saveIn')]);
+    assert.match(await text(page, 'playNote'), /turned down/);
+    await page.locator('#sourcePanel summary').click();
+    await page.click('[data-tab=file]');
+    await page.setInputFiles('#file', { name: `${'a'.repeat(90)}.wav`, mimeType: 'audio/wav', buffer: readFileSync(toneFile) });
+    await settle(page);
+    assert.ok((await overflow(page)) <= 0, `${await overflow(page)} px`);
+    assert.equal(await text(page, 'playNote'), '');
+    await context.close();
+  });
+});
+
+describe('playing and recording while things change', () => {
+  const level = (page, hz) => page.evaluate(async (f) => {
+    await new Promise((r) => setTimeout(r, 500));
+    const analyser = window.taps.at(-1);
+    const data = new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(data);
+    const at = Math.round((f * analyser.fftSize) / analyser.context.sampleRate);
+    return Math.max(...data.slice(at - 3, at + 4));
+  }, hz);
+
+  test('a looping sound follows the filter, and unticking Loop lets it end', async () => {
+    const { page, context } = await open();
+    await page.check('#loop');
+    await page.click('#playOut');
+    const passed = await level(page, 300);
+    const filtered = await level(page, 2500);
+    await page.locator('#volume').fill('4'); // a tenth of the setting, 20 dB down
+    const quiet = await level(page, 300);
+    assert.ok(Math.abs(passed - quiet - 20) < 1.5, `volume changed the level by ${passed - quiet} dB`);
+    await page.locator('#volume').fill('40');
+    await page.selectOption('[name=method]', 'none');
+    await settle(page);
+    assert.ok((await level(page, 2500)) - filtered > 30, 'still playing the old filter');
+    await page.uncheck('#loop');
+    await page.waitForTimeout(2600); // the signal is 2 s long
+    assert.equal(await page.isDisabled('#stop'), true);
+    await context.close();
+  });
+
+  test('leaving the Record tab before the microphone opens cancels the request', async () => {
+    const { page, context } = await open({ permissions: ['microphone'] });
+    await page.evaluate(() => {
+      const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      window.tracks = [];
+      navigator.mediaDevices.getUserMedia = async (c) => {
+        await new Promise((r) => setTimeout(r, 1000));
+        const stream = await original(c);
+        window.tracks.push(...stream.getTracks());
+        return stream;
+      };
+    });
+    await page.click('[data-tab=record]');
+    await page.click('#record');
+    await page.click('[data-tab=make]');
+    await page.waitForTimeout(2500);
+    assert.deepEqual(await page.evaluate(() => window.tracks.map((t) => t.readyState)), ['ended']);
+    assert.equal(await text(page, 'record'), 'Start recording');
+    assert.equal(await page.isEnabled('#record'), true);
+    await context.close();
+  });
+});
+
 describe('screenshots', { skip: !process.env.SCREENSHOTS && 'set SCREENSHOTS=1 to refresh docs/images' }, () => {
   test('save them', async () => {
     mkdirSync(images, { recursive: true });

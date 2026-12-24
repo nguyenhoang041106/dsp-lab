@@ -2,7 +2,7 @@
 import { synthesize } from '../dsp/generate.js';
 import { averageSpectrum, findPeak, stft, toDb } from '../dsp/spectrum.js';
 import { decodeWav, encodeWav } from '../dsp/wav.js';
-import { freqResponse, groupDelay, impulseResponse, stepResponse } from '../dsp/response.js';
+import { plotFrequencies, freqResponse, groupDelay, impulseResponse, stepResponse } from '../dsp/response.js';
 import { roots } from '../dsp/roots.js';
 import { directForm, gainChangeDb, isStable, poleRadius, quantiseFilter } from '../dsp/quantise.js';
 import { applyFilter, designFilter, measureBands, specBands } from '../pipeline.js';
@@ -21,6 +21,8 @@ const MIN_RATE = 3000, MAX_RATE = 192000;
 
 const state = {
   parts: [], tab: 'make', filterSettings: null,
+  designed: null, // the settings the current filter was made from
+  playing: null,  // 'x' or 'y' while a sound is on
   x: new Float64Array(0), y: new Float64Array(0), fs: 8000, name: '',
   filter: null, filterRate: 0,
 };
@@ -60,6 +62,11 @@ function numberInput(value, attributes, onChange) {
   input.addEventListener('input', () => {
     if (Number.isFinite(input.valueAsNumber)) onChange(input.valueAsNumber);
   });
+  // Leaving the box shows the value that is used, if a limit changed it.
+  input.addEventListener('change', () => {
+    const used = onChange.used?.();
+    if (used !== undefined) input.value = used;
+  });
   return input;
 }
 
@@ -85,7 +92,9 @@ function renderParts() {
     }
     if (part.type === 'chirp') row.append(field('To (Hz)', numberInput(part.freq2, { min: 0, step: 10 }, set('freq2'))));
     if (part.type === 'impulse') row.append(field('At (s)', numberInput(part.at ?? 0, { min: 0, step: 0.1 }, set('at'))));
-    row.append(field('Amplitude', numberInput(part.amp, { min: 0, max: 1, step: 0.05 }, (v) => set('amp')(clamp(v, 0, 1)))));
+    const setAmp = (v) => set('amp')(clamp(v, 0, 1));
+    setAmp.used = () => part.amp;
+    row.append(field('Amplitude', numberInput(part.amp, { min: 0, max: 1, step: 0.05 }, setAmp)));
     li.append(row);
     if (['square', 'sawtooth', 'triangle'].includes(part.type)) {
       const box = document.createElement('input');
@@ -196,6 +205,7 @@ function updateFilter() {
   try {
     state.filter = designFilter(s, state.fs);
     state.filterRate = state.fs;
+    state.designed = { ...s };
   } catch (error) {
     message = error.message;
     // A filter designed for another sample rate would be wrong here.
@@ -204,12 +214,16 @@ function updateFilter() {
   }
   $('filterError').textContent = message;
   $('filterNotes').textContent = state.filter?.notes.join(' ') ?? '';
+  $('playNote').textContent = '';
+  const heard = state.y;
   state.y = applyFilter(state.filter, state.x, { removeDelay: s.removeDelay });
   if (!state.y.every(Number.isFinite)) {
     state.y = new Float64Array(state.x.length);
     $('filterError').textContent = 'This filter is numerically unstable at these settings. Lower the order.';
   }
   render();
+  // A sound that is still on follows the filter.
+  if (state.playing === 'y' && (heard.length !== state.y.length || heard.some((v, i) => v !== state.y[i]))) start('y');
 }
 
 // ---------- drawing ----------
@@ -284,10 +298,9 @@ function drawPeaks(input, inDb, outDb) {
 
 function drawSpectrograms() {
   const size = Number($('frame').value);
-  const hop = Math.max(size >> 2, Math.ceil(state.x.length / 1500));
   const duration = state.x.length / state.fs;
   for (const [plot, signal] of [[plots.gramIn, state.x], [plots.gramOut, state.y]]) {
-    plot.draw({ gram: stft(signal, state.fs, { size, hop }), duration, fs: state.fs });
+    plot.draw({ gram: stft(signal, state.fs, { size, maxColumns: 1500 }), duration, fs: state.fs });
   }
 }
 
@@ -299,7 +312,7 @@ function responseLength(filter) {
 }
 
 function cutoffs() {
-  const s = state.filterSettings;
+  const s = state.designed;
   if (!state.filter) return [];
   return s.type === 'bandpass' || s.type === 'bandstop' ? [s.f1, s.f2] : [s.f1];
 }
@@ -317,7 +330,7 @@ function roundedFilter() {
   note.hidden = !filter || (!format && !direct);
   if (note.hidden) return null;
 
-  let rounded = direct ? { direct: directForm(filter.sos) } : filter;
+  let rounded = direct ? { direct: directForm(filter.sos), zeroPhase: filter.zeroPhase } : filter;
   if (format) rounded = quantiseFilter(rounded, format === 'float32' ? format : Number(format));
   const name = !format ? 'As one polynomial'
     : `Rounded to ${format === 'float32' ? 'float32' : `${format}-bit fixed point`}${direct ? ', as one polynomial' : ''}`;
@@ -360,7 +373,7 @@ function drawResponse() {
     });
     return;
   }
-  const freqs = Float64Array.from({ length: 2048 }, (_, i) => (i * fs) / 2 / 2047);
+  const freqs = plotFrequencies([filter, rounded], fs);
   const curve = (f) => {
     if (view === 'delay') return groupDelay(f, freqs, fs);
     const h = freqResponse(f, freqs, fs);
@@ -385,7 +398,7 @@ function drawResponse() {
   } else if (view === 'phase') {
     range = { min: Math.min(...y) - 10, max: Math.max(...y) + 10, digits: 1 };
   } else {
-    const asked = state.filterSettings.rs ?? 40;
+    const asked = state.designed.rs || 40;
     const floor = -Math.max(80, Math.ceil((asked + 30) / 20) * 20);
     range = { min: floor, max: Math.max(5, ...y) + 3, digits: 2 };
   }
@@ -409,10 +422,10 @@ function drawPoles() {
 }
 
 function measuredText() {
-  const { filter, fs, filterSettings: s } = state;
+  const { filter, fs, designed } = state;
   if (!filter) return '';
-  const bands = specBands(s, fs);
-  if (bands && $('filterError').textContent === '') {
+  const bands = specBands(designed, fs);
+  if (bands) {
     const m = measureBands(filter, fs, bands);
     return `Measured: the pass band loses at most ${m.passLossDb.toFixed(3)} dB, and the stop band is at least ${m.stopAttenuationDb.toFixed(1)} dB down.`;
   }
@@ -437,23 +450,33 @@ function drawMini() {
   ctx.moveTo(0, height - 0.5);
   ctx.lineTo(width, height - 0.5);
   ctx.stroke();
-  const freqs = Array.from({ length: Math.round(width) }, (_, i) => (i / width) * (state.fs / 2));
+  const freqs = plotFrequencies([state.filter], state.fs);
   const h = state.filter ? freqResponse(state.filter, freqs, state.fs) : null;
+  // The highest and lowest gain in every pixel column, so that nothing narrow is lost.
+  const columns = Math.max(2, Math.round(width));
+  const low = new Array(columns).fill(Infinity), high = new Array(columns).fill(-Infinity);
+  freqs.forEach((f, i) => {
+    const column = Math.min(columns - 1, Math.floor((f / (state.fs / 2)) * columns));
+    const mag = h ? Math.hypot(h.re[i], h.im[i]) : 1;
+    const db = clamp(20 * Math.log10(mag || 1e-9), -60, 3);
+    low[column] = Math.min(low[column], db);
+    high[column] = Math.max(high[column], db);
+  });
+  const up = (db) => 2 + ((3 - db) / 63) * (height - 3);
   ctx.strokeStyle = css('--ink');
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  freqs.forEach((_, i) => {
-    const mag = h ? Math.hypot(h.re[i], h.im[i]) : 1;
-    const db = clamp(20 * Math.log10(mag || 1e-9), -60, 3);
-    const y = 2 + ((3 - db) / 63) * (height - 3);
-    if (i) ctx.lineTo(i, y); else ctx.moveTo(i, y);
-  });
+  for (let c = 0; c < columns; c++) {
+    if (!(high[c] >= low[c])) continue;
+    if (c) ctx.lineTo(c, up(high[c])); else ctx.moveTo(c, up(high[c]));
+    if (low[c] < high[c]) ctx.lineTo(c, up(low[c]));
+  }
   ctx.stroke();
 }
 onResize($('mini'), drawMini);
 
 function summaries() {
-  const { x, y, fs, filter, filterSettings: s, name } = state;
+  const { x, y, fs, filter, designed: s, name } = state;
   $('inputSummary').textContent = `${name}: ${(x.length / fs).toFixed(2)} s at ${rate(fs)}, peak ${peakOf(x).toFixed(2)}`;
   let text = 'No filter: the output is the input.';
   if (filter) {
@@ -500,14 +523,19 @@ function headroom() {
 
 const scaled = (x, k) => (k === 1 ? x : x.map((v) => v * k));
 
+const headroomNote = (k) => {
+  $('playNote').textContent = k < 1 ? `Both signals are turned down by ${(-20 * Math.log10(k)).toFixed(1)} dB to avoid clipping.` : '';
+};
+
 async function start(which) {
   const k = headroom();
-  $('playNote').textContent = k < 1 ? `Both signals are turned down by ${(-20 * Math.log10(k)).toFixed(1)} dB to avoid clipping.` : '';
+  headroomNote(k);
   try {
     await audio.play(scaled(state[which], k), state.fs, {
       loop: $('loop').checked,
-      done: () => { $('stop').disabled = true; },
+      done: () => { state.playing = null; $('stop').disabled = true; },
     });
+    state.playing = which;
     $('stop').disabled = false;
   } catch (error) {
     $('playNote').textContent = `Could not play: ${error.message}`;
@@ -515,7 +543,9 @@ async function start(which) {
 }
 
 function save(which, filename) {
-  const blob = new Blob([encodeWav(scaled(state[which], headroom()), state.fs)], { type: 'audio/wav' });
+  const k = headroom();
+  headroomNote(k);
+  const blob = new Blob([encodeWav(scaled(state[which], k), state.fs)], { type: 'audio/wav' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = filename;
@@ -529,10 +559,13 @@ $('stop').addEventListener('click', () => audio.stop());
 $('saveIn').addEventListener('click', () => save('x', 'input.wav'));
 $('saveOut').addEventListener('click', () => save('y', 'filtered.wav'));
 $('volume').addEventListener('input', (e) => audio.setVolume(e.target.value / 100));
+$('loop').addEventListener('change', (e) => audio.setLoop(e.target.checked));
 audio.setVolume($('volume').value / 100);
 
 let recording = null;
+let request = 0; // goes up whenever a pending request for the microphone is given up
 async function stopRecording() {
+  request++;
   if (!recording) return;
   const session = recording;
   recording = null;
@@ -551,14 +584,19 @@ $('record').addEventListener('click', async () => {
   if (recording) return stopRecording();
   $('record').disabled = true;
   audio.stop();
+  const mine = ++request;
   try {
-    recording = await audio.record({
+    const session = await audio.record({
       maxSeconds: MAX_SECONDS,
       onLevel: (v) => { $('level').value = v; },
       onFull: stopRecording,
     });
-    $('record').textContent = 'Stop recording';
-    $('recordNote').textContent = 'Recording…';
+    if (mine !== request) session.stop(); // the user moved on while the browser was asking
+    else {
+      recording = session;
+      $('record').textContent = 'Stop recording';
+      $('recordNote').textContent = 'Recording…';
+    }
   } catch (error) {
     $('recordNote').textContent = error.name === 'NotAllowedError'
       ? 'Microphone access was refused. Allow it in the browser’s site settings and try again.'
@@ -610,6 +648,10 @@ $('addPart').addEventListener('click', () => {
 });
 $('fs').addEventListener('change', generate);
 $('duration').addEventListener('input', () => { if ($('duration').valueAsNumber >= 0.05) scheduleSignal(); });
+$('duration').addEventListener('change', () => {
+  $('duration').value = clamp($('duration').valueAsNumber || 2, 0.05, 10);
+  scheduleSignal();
+});
 for (const id of ['span', 'position']) $(id).addEventListener('input', drawWave);
 for (const id of ['specWindow', 'specSize', 'logFreq']) $(id).addEventListener('change', drawSpectrum);
 $('frame').addEventListener('change', drawSpectrograms);

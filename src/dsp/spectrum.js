@@ -85,13 +85,16 @@ export function welch(x, fs, { segment = 1024, overlap = segment >> 1, window = 
  * that it stays inside the signal: a frame half full of zeros would show the
  * sudden start or stop as energy at every frequency.
  */
-export function stft(x, fs, { size = 1024, hop = size >> 2, window = 'hann' } = {}) {
+export function stft(x, fs, { size = 1024, hop = size >> 2, window = 'hann', maxColumns = Infinity } = {}) {
   if (!isPowerOfTwo(size)) throw new Error('stft: frame size must be a power of two');
   const w = getWindow(window, size);
   const gain = w.reduce((s, v) => s + v, 0);
   const bins = (size >> 1) + 1;
   const frames = Math.max(1, Math.floor((x.length - 1) / hop) + 1);
-  const data = new Float32Array(frames * bins);
+  // A long signal keeps every frame but shows the loudest of each group of them.
+  const group = Math.max(1, Math.ceil(frames / maxColumns));
+  const columns = Math.ceil(frames / group);
+  const data = new Float32Array(columns * bins);
   const re = new Float64Array(size), im = new Float64Array(size);
   for (let f = 0; f < frames; f++) {
     const start = Math.max(0, Math.min(f * hop - (size >> 1), x.length - size));
@@ -103,10 +106,12 @@ export function stft(x, fs, { size = 1024, hop = size >> 2, window = 'hann' } = 
     radix2(re, im);
     for (let k = 0; k < bins; k++) {
       const twoSided = k === 0 || 2 * k === size ? 1 : 2;
-      data[f * bins + k] = (twoSided * Math.hypot(re[k], im[k])) / gain;
+      const at = Math.floor(f / group) * bins + k;
+      data[at] = Math.max(data[at], (twoSided * Math.hypot(re[k], im[k])) / gain);
     }
   }
-  return { data, frames, bins, binWidth: fs / size, time: (f) => (f * hop) / fs };
+  const step = (group * hop) / fs; // seconds per column
+  return { data, frames: columns, bins, binWidth: fs / size, step, time: (f) => f * step };
 }
 
 /**
