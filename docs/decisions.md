@@ -64,7 +64,7 @@ without approval and any of them can be changed.
 - **Why this one:** it is the step between designing a filter and running it on a microcontroller, and it can be checked exactly.
 - **Coefficients only.** Simulating fixed-point arithmetic (rounding of products, overflow, limit cycles) depends on the processor and the code structure, so it is named as not done.
 - **One power-of-two scale per group** (FIR taps; each biquad's numerator and denominator separately). One scale for a whole section would round a small overall gain to zero and make the result look worse than a real implementation.
-- **A pole within 1e-7 of the unit circle counts as unstable.** One rounded design put a pole exactly on the circle, where the last digit of the root finder decided the verdict.
+- **Stability is decided exactly, not by finding roots.** The Schur-Cohn test runs on the coefficients as whole numbers (BigInt), so a pole exactly on the circle counts as unstable and one just inside does not. An earlier version called a pole within 1e-7 of the circle unstable, and the second review showed wrong verdicts for one long polynomial.
 - **It changes the response plot only**, not the sound or the exported code, and the page says so.
 
 ## Review by a second agent
@@ -89,7 +89,24 @@ The page:
 - **A looping sound kept the old filter, the microphone could stay open after leaving its tab, and empty number boxes produced "NaN" or a false instability message.** All fixed.
 - **The browser tests passed with charts left blank or controls disconnected.** They now read the drawings and the sound, and were checked by breaking the page on purpose.
 
-Where SciPy and the lab differ on purpose: for a bandstop order estimate with
-more than about 157 dB of attenuation, SciPy asks for a higher order than
-needed. The cross-check accepts a lower order only when a filter that SciPy
-builds at that order meets the specification.
+Where SciPy and the lab differ on purpose: SciPy's search for the bandstop
+pass edges can stop short, so it sometimes asks for one order more than needed.
+In 30,000 random bandstop estimates up to order 24 the lab asked for less in
+three, the lowest at about 47 dB of attenuation, and SciPy's own frequency
+response shows each of those filters meeting its specification. The lab never
+asked for more.
+
+A second fresh agent then reviewed the fixed version. It found:
+
+- **Wrong stability verdicts for one long polynomial**, which is what led to the exact test above.
+- **A crash** with the delay removed and the filter run as one polynomial.
+- **A freeze** of many seconds when several very low sawtooth parts were added.
+- **Parks-McClellan refusing a bandpass it could design**, when the middle band was very narrow.
+- **A missing warning** when rounding changed a very narrow filter.
+- **A number check in the tests that could not fail** for single values.
+- **Page faults:** playback stopped by itself after the length was typed, delay removal was half applied while a setting was invalid, and the delay-free click response was numbered from the wrong end.
+- **Controls that could be disconnected without any test noticing.** Each such breakage it made was repeated afterwards and is now caught.
+
+Each defect has a test that was seen to fail before the fix
+(`test/second-review.test.js`, `test/e2e/run.mjs`). The fixes from this second
+round have not been reviewed by another agent.

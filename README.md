@@ -27,6 +27,7 @@ Eight built-in examples each show one idea. Start with the list at the top right
     npm install              # once, for the browser tests
     npm run e2e              # drives the page in Google Chrome
     npm run crosscheck       # thousands of random cases against SciPy (needs python3, numpy, scipy)
+    python3 tools/stability.py   # exact stability test against mpmath (needs mpmath)
 
 `npm run fixtures` regenerates the saved SciPy results.
 

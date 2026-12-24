@@ -14,7 +14,7 @@ The rule was to test against answers that did not come from the code under test.
 | IIR design and order estimates | SciPy zeros, poles, gain and response, `buttord` and its siblings, textbook gains at the edges, tabulated elliptic integrals |
 | Filtering, group delay, roots | `lfilter`, `sosfilt`, `sosfiltfilt`, `group_delay`, `numpy.roots` |
 | Exported C and Python | compiled with `gcc -Wall -Wextra -Werror` (or run), output compared with the lab's |
-| Rounded filters | hand-worked fixed-point values; outermost pole radius against `numpy.roots` on 120 designs (biquads within 1e-15, one polynomial within 1e-11; one design with a pole exactly on the circle) |
+| Rounded filters | hand-worked fixed-point values; stability verdict and outermost pole radius of one long polynomial against `mpmath.polyroots` (below) |
 | The page | Google Chrome at 1360 and 390 px wide |
 | Playback | an analyser tapped onto the speaker output |
 | Recording | a fake microphone playing a 1234 Hz tone |
@@ -34,7 +34,13 @@ The rule was to test against answers that did not come from the code under test.
 
 No case was over its limit. Parks-McClellan cases where SciPy gives up, or where the ripple is near the limit of double precision, are skipped. For bandstop orders the lab may ask for less than SciPy does; that passes only if a filter SciPy builds at the lab's order meets the specification.
 
-Earlier runs of this check and the review by a second agent found real defects in the Parks-McClellan, elliptic and bandstop-order code. They are described in [decisions.md](decisions.md) and have regression tests.
+## Stability of one long polynomial
+
+`python3 tools/stability.py --cases 400 --seed N` (needs `mpmath`) builds filters as one polynomial, at full precision and rounded, and compares the lab's verdict and outermost pole radius with roots found by `mpmath` at high precision. Seeds 1 to 8 gave 3,216 polynomials, 774 of them unstable: no wrong verdicts, none that `mpmath` failed to solve, and a largest radius difference of 1.9e-6.
+
+Ordinary root finding in double precision is not a usable reference here: on these polynomials it can put poles on the wrong side of the circle.
+
+Earlier runs of these checks and the two reviews by a second agent found real defects in the Parks-McClellan, elliptic and bandstop-order code. They are described in [decisions.md](decisions.md) and have regression tests.
 
 The random ranges are those in `tools/crosscheck.py`. Designs outside them have not been compared.
 

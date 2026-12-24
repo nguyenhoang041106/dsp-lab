@@ -94,6 +94,8 @@ A microcontroller may store a coefficient in 32-bit floating point or in 16-bit 
 
 Try a Butterworth lowpass at 400 Hz (8000 samples a second), order 10, 16 bits. As biquads it stays stable. Tick "As one polynomial" and it becomes unstable: the same numbers, multiplied out, are far more sensitive.
 
+The stable or unstable verdict is exact for the coefficients shown (`src/dsp/exact.js`): finding the roots of a long polynomial in ordinary arithmetic is too inaccurate to decide it. The sound and the plots of such a filter are still computed in ordinary arithmetic, so near the edge of stability they can drift from what exact arithmetic would give.
+
 This rounds the coefficients only. Real fixed-point arithmetic also rounds every product and can overflow, and the lab does not simulate that.
 
 ## Filtering fast (`src/dsp/filter.js`)
