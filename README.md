@@ -4,6 +4,8 @@ A signal processing lab that runs in the browser. Make or record a signal, look 
 
 ![The lab showing two tones and a lowpass filter](docs/images/desktop.png)
 
+**Live demo:** https://nguyenhoang041106.github.io/dsp-lab/
+
 ## Run it
 
     node tools/serve.mjs 8080        # then open http://127.0.0.1:8080/

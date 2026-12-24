@@ -44,6 +44,10 @@ Earlier runs of these checks and the two reviews by a second agent found real de
 
 The random ranges are those in `tools/crosscheck.py`. Designs outside them have not been compared.
 
+## On GitHub
+
+On 24 December 2026 the tests workflow passed on `ubuntu-latest` (108 unit tests, 29 browser tests, cross-check within limits). The published page was opened in Chrome at desktop and 375 px widths, with no console errors and no sideways scrolling.
+
 ## Not checked
 
 - **By ear.** The sound tests measure the signal sent to the speakers. Nobody has listened.
@@ -51,4 +55,3 @@ The random ranges are those in `tools/crosscheck.py`. Designs outside them have 
 - **A physical phone.** Phone width and touch were emulated in desktop Chrome.
 - **Other browsers.** Firefox and Safari have not been tried.
 - **Screen readers.** The waveform, spectrum and response charts can be read with the keyboard; the spectrograms and the pole-zero drawing cannot. No screen reader was used.
-- **The GitHub workflows.** Nothing was pushed, so they have never run.

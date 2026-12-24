@@ -9,7 +9,7 @@ without approval and any of them can be changed.
 - **Plain JavaScript ES modules, no framework, no build step, no runtime dependencies.** The FFT and the filter design are the point of the project, so they have to be readable. The same files run in the browser and in Node tests. This also matches `circuit-lab`.
 - **`src/dsp/` knows nothing about the page.** It takes arrays and returns arrays, so it can be tested on its own. `src/ui/` draws and handles input.
 - **SciPy is the referee, not a dependency.** `tools/make_fixtures.py` writes SciPy's answers to `test/fixtures/`, so `npm test` needs only Node.
-- **Repository `nguyenhoang041106/dsp-lab` was not reachable** (not found, or no access) when the build started, so everything was built in a local repository and nothing was pushed.
+- **Repository `nguyenhoang041106/dsp-lab` was not reachable** (not found, or no access) when the build started, so everything was built in a local repository. It was pushed later the same day, after approval; GitHub's initial commit was merged into the history, not overwritten.
 - **Commits are not signed.** The build machine signs commits with its own key by default. That was switched off for this repository so that the commits carry only the author's name, like the earlier repositories.
 
 ## FFT and windows
@@ -57,7 +57,8 @@ without approval and any of them can be changed.
 
 ## Automation
 
-- **A tests workflow and a Pages workflow are included** (`.github/workflows/`), as in `circuit-lab`. Neither has run: nothing was pushed. Publishing the site is started by hand.
+- **A tests workflow and a Pages workflow are included** (`.github/workflows/`), as in `circuit-lab`. Publishing the site is started by hand, so a push does not update it.
+- **The first runs on GitHub failed on a Python setup fault, not in the lab.** NumPy was installed after the test that needs it, and `pip` installs for the runner's user account, which one test hid by starting Python with `-I`. Both are fixed; the actions were also moved to versions that run on Node 24.
 
 ## Rounding study (first improvement after the core)
 
