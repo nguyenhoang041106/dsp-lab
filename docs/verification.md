@@ -21,17 +21,20 @@ The rule was to test against answers that did not come from the code under test.
 
 ## Random cross-check against SciPy
 
-`npm run crosscheck` draws random designs and compares. Results for seeds 1 to 5 with numpy 2.5.3 and scipy 1.18.1:
+`npm run crosscheck` draws random designs and compares. Results for seeds 1 to 8 with numpy 2.5.3 and scipy 1.18.1:
 
-| Group | Cases per seed | Worst over five seeds | Limit | Meaning |
+| Group | Cases per seed | Worst over eight seeds | Limit | Meaning |
 |---|---|---|---|---|
-| FFT | 300 | 1.9e-15 | 1e-11 | largest error / largest bin |
-| Window-method FIR | 600 | 2.2e-15 | 1e-10 | largest tap error / largest tap |
-| Parks-McClellan | 300 | 1.4e-3 | 1e-2 | extra ripple over SciPy, as a fraction |
-| IIR | 1500 | 2.8e-7 | 1e-6 | largest difference in frequency response |
-| Order estimate | 600 | 2.8e-16 | 1e-8 | cutoff error / sample rate, order must match |
+| FFT | 300 | 2.0e-15 | 1e-11 | largest error / largest bin |
+| Window-method FIR | 600 | 2.4e-15 | 1e-10 | largest tap error / largest tap |
+| Parks-McClellan | 300 | 4.4e-03 | 1e-2 | extra ripple over SciPy, as a fraction |
+| IIR | 1500 | 6.7e-08 | 1e-6 | largest difference in frequency response |
+| Order estimate | 600 | 2.7e-16 | 1e-8 | cutoff error / sample rate, order must match |
+| Bandstop order estimate | 400 | 4.5e-06 | 1e-4 | cutoff error / sample rate (see below) |
 
-No case was over its limit. The first run of this check did find two weaknesses in the Parks-McClellan code; both are described in [decisions.md](decisions.md) and have regression tests.
+No case was over its limit. Parks-McClellan cases where SciPy gives up, or where the ripple is near the limit of double precision, are skipped. For bandstop orders the lab may ask for less than SciPy does; that passes only if a filter SciPy builds at the lab's order meets the specification.
+
+Earlier runs of this check and the review by a second agent found real defects in the Parks-McClellan, elliptic and bandstop-order code. They are described in [decisions.md](decisions.md) and have regression tests.
 
 The random ranges are those in `tools/crosscheck.py`. Designs outside them have not been compared.
 
