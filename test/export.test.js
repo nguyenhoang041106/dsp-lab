@@ -39,7 +39,7 @@ test('the exported Python filters like the page does',
   { skip: spawnSync('python3', ['-c', 'import scipy']).status !== 0 && 'SciPy is not installed' }, () => {
     for (const [name, filter] of Object.entries(designs)) {
       const script = `${toPython(filter, fs)}\nimport sys, json\nprint(json.dumps(apply(json.load(sys.stdin)).tolist()))\n`;
-      const out = JSON.parse(execFileSync('python3', ['-I', '-c', script], { input: JSON.stringify(input) }).toString());
+      const out = JSON.parse(execFileSync('python3', ['-c', script], { input: JSON.stringify(input) }).toString());
       close(out, applyFilter(filter, input), 1e-9, name);
     }
   });
