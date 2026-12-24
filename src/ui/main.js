@@ -85,7 +85,11 @@ function renderParts() {
     li.append(field(`Part ${index + 1}`, type));
     const row = document.createElement('div');
     row.className = 'row';
-    const set = (key) => (v) => { part[key] = v; scheduleSignal(); };
+    const set = (key) => {
+      const apply = (v) => { part[key] = v; scheduleSignal(); };
+      apply.used = () => part[key];
+      return apply;
+    };
     if (HAS_FREQ.includes(part.type)) {
       row.append(field(part.type === 'chirp' ? 'From (Hz)' : 'Frequency (Hz)',
         numberInput(part.freq, { min: 0, step: 10 }, set('freq'))));
@@ -132,7 +136,8 @@ function generate() {
 }
 
 function setSignal(x, fs, name) {
-  audio.stop();
+  const same = fs === state.fs && x.length === state.x.length && x.every((v, i) => v === state.x[i]);
+  if (!same) audio.stop();
   Object.assign(state, { x, fs, name });
   updateFilter();
 }
@@ -210,13 +215,16 @@ function updateFilter() {
     message = error.message;
     // A filter designed for another sample rate would be wrong here.
     if (state.filterRate !== state.fs) state.filter = null;
+    // The last filter stays, but removing the delay is still up to the box.
+    if (state.filter?.kind === 'iir') state.filter = { ...state.filter, zeroPhase: s.removeDelay };
+    if (state.filter) state.designed = { ...state.designed, removeDelay: s.removeDelay };
     message += state.filter ? ' The plots still show the last filter that worked.' : ' No filter is applied.';
   }
   $('filterError').textContent = message;
   $('filterNotes').textContent = state.filter?.notes.join(' ') ?? '';
   $('playNote').textContent = '';
   const heard = state.y;
-  state.y = applyFilter(state.filter, state.x, { removeDelay: s.removeDelay });
+  state.y = applyFilter(state.filter, state.x, { removeDelay: state.designed?.removeDelay });
   if (!state.y.every(Number.isFinite)) {
     state.y = new Float64Array(state.x.length);
     $('filterError').textContent = 'This filter is numerically unstable at these settings. Lower the order.';
@@ -363,13 +371,14 @@ function drawResponse() {
     const respond = view === 'impulse' ? impulseResponse : stepResponse;
     const y = respond(filter, length);
     const other = rounded ? respond(rounded, length) : [];
-    const n = Float64Array.from({ length }, (_, i) => i);
+    const first = filter.zeroPhase ? -Math.floor((length - 1) / 2) : 0; // the input arrives at sample 0
+    const n = Float64Array.from({ length }, (_, i) => i + first);
     const lo = Math.min(0, ...y, ...other), hi = Math.max(0, ...y, ...other);
     const pad = (hi - lo || 1) * 0.08;
     plots.response.draw({
       series: [line(n, y, view === 'impulse' ? 'h[n]' : 'step'), ...(rounded ? [over(n, other)] : [])],
       stems: !rounded && length <= 220,
-      x: { min: -0.5, max: length - 0.5, label: 'sample' },
+      x: { min: first - 0.5, max: first + length - 0.5, label: 'sample' },
       y: { min: lo - pad, max: hi + pad, digits: 4 },
     });
     return;
@@ -650,7 +659,9 @@ $('addPart').addEventListener('click', () => {
 $('fs').addEventListener('change', generate);
 $('duration').addEventListener('input', () => { if ($('duration').valueAsNumber >= 0.05) scheduleSignal(); });
 $('duration').addEventListener('change', () => {
-  $('duration').value = clamp($('duration').valueAsNumber || 2, 0.05, 10);
+  const used = clamp($('duration').valueAsNumber || 2, 0.05, 10);
+  if (used === $('duration').valueAsNumber) return; // already in use
+  $('duration').value = used;
   scheduleSignal();
 });
 for (const id of ['span', 'position']) $(id).addEventListener('input', drawWave);

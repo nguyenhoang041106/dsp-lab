@@ -506,6 +506,110 @@ describe('playing and recording while things change', () => {
   });
 });
 
+describe('second review', () => {
+  const shot = (page, selector) => page.locator(`${selector} canvas`).first().screenshot();
+
+  test('one polynomial with the delay removed draws every view without breaking the page', async () => {
+    const { page, context, problems } = await open();
+    await page.check('[name=removeDelay]');
+    await page.check('#direct');
+    await settle(page);
+    for (const view of ['impulse', 'step', 'delay', 'phase', 'magnitude']) await page.selectOption('#view', view);
+    await page.selectOption('#view', 'impulse');
+    await page.locator('#responseSection summary').click();
+    const before = await text(page, 'coefficients');
+    await page.fill('[name=order]', '2');
+    await settle(page);
+    assert.notEqual(await text(page, 'coefficients'), before);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  test('with the delay removed the click response is centred on sample zero', async () => {
+    const { page, context } = await open();
+    await page.check('[name=removeDelay]');
+    await settle(page);
+    await page.selectOption('#view', 'impulse');
+    const box = await page.locator('#response canvas').last().boundingBox();
+    await page.locator('#response canvas').last().hover({ position: { x: 46 + (box.width - 56) / 2, y: box.height / 2 } });
+    const sample = parseFloat(await page.locator('#response .readout').textContent());
+    assert.ok(Math.abs(sample) <= 1.5, `the middle of the plot is sample ${sample}`);
+    await context.close();
+  });
+
+  test('removing the delay changes the signal itself, also while the cutoff box is empty', async () => {
+    const { page, context } = await open();
+    const change = async () => (await peaks(page)).find((row) => Math.abs(row[0] - 300) < 3)[3];
+    await page.fill('[name=f1]', '300');
+    await settle(page);
+    assert.ok(Math.abs((await change()) + 3) < 0.3, `one pass: ${await change()} dB`);
+    await page.fill('[name=f1]', '');
+    await page.check('[name=removeDelay]');
+    await settle(page);
+    assert.ok(Math.abs((await change()) + 6) < 0.3, `two passes: ${await change()} dB`);
+    assert.match(await text(page, 'measured'), /-6\.02 dB at 300 Hz/);
+    assert.match(await text(page, 'filterSummary'), /forwards and backwards/);
+    await context.close();
+  });
+
+  test('play keeps playing after the length was typed, and a loop keeps looping', async () => {
+    const { page, context } = await open();
+    await page.locator('#duration').click();
+    await page.locator('#duration').fill('5');
+    await settle(page);
+    await page.click('#playIn');
+    await page.waitForTimeout(1500);
+    assert.equal(await page.isEnabled('#stop'), true, 'stopped by itself');
+    await page.click('#stop');
+    await page.fill('#duration', '1');
+    await settle(page);
+    await page.check('#loop');
+    await page.click('#playIn');
+    await page.waitForTimeout(2500);
+    assert.equal(await page.isEnabled('#stop'), true, 'the loop ended');
+    await context.close();
+  });
+
+  test('an emptied frequency box shows the value still in use', async () => {
+    const { page, context } = await open();
+    const box = page.locator('#parts label', { hasText: 'Frequency' }).first().locator('input');
+    await box.fill('');
+    await box.blur();
+    assert.equal(await box.inputValue(), '300');
+    await context.close();
+  });
+
+  test('the output spectrogram, the rounded curve and the view controls are really connected', async () => {
+    const { page, context } = await open();
+    const [a, b] = await Promise.all(['#gramIn', '#gramOut'].map((id) => page.$eval(`${id} canvas`,
+      (c) => Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data))));
+    const differ = a.filter((v, i) => Math.abs(v - b[i]) > 40).length / a.length;
+    assert.ok(differ > 0.1, `spectrograms differ in ${differ} of their values`);
+
+    const dark = async () => {
+      const pixels = await page.$eval('#response canvas', (c) => Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data));
+      const ink = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ink').trim());
+      const want = [1, 3, 5].map((at) => parseInt(ink.slice(at, at + 2), 16));
+      let count = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] > 100 && want.every((v, k) => Math.abs(pixels[i + k] - v) < 25)) count++;
+      }
+      return count;
+    };
+    const without = await dark();
+    await page.selectOption('#precision', '8');
+    assert.ok((await dark()) > without + 40, `rounded curve: ${without} then ${await dark()} dark pixels`);
+
+    for (const [control, value, chart] of [['#specWindow', 'boxcar', '#spectrum'], ['#specSize', '256', '#spectrum'], ['#logFreq', true, '#spectrum'], ['#frame', '2048', '#gramIn']]) {
+      const before = await shot(page, chart);
+      if (value === true) await page.check(control);
+      else await page.selectOption(control, value);
+      assert.notDeepEqual(await shot(page, chart), before, `${control} changed nothing`);
+    }
+    await context.close();
+  });
+});
+
 describe('screenshots', { skip: !process.env.SCREENSHOTS && 'set SCREENSHOTS=1 to refresh docs/images' }, () => {
   test('save them', async () => {
     mkdirSync(images, { recursive: true });
