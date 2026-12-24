@@ -29,9 +29,9 @@ That only works when N is a power of two. For other lengths, **Bluestein's algor
 
 ## Windows and the spectrum
 
-The transform treats a block as if it repeats forever. If a tone does not fit a whole number of times, there is a jump where the end meets the start, and the tone's energy **leaks** over all frequencies. Multiplying the block by a **window** that fades to zero at both ends reduces the jump. The price is a wider peak. Hann is the everyday choice; flat top measures heights accurately; rectangular (no window) gives the narrowest peak and the worst leakage.
+The transform treats a block as if it repeats forever. If a tone does not fit a whole number of times, there is a jump where the end meets the start, and the tone's energy **leaks** over all frequencies. Multiplying the block by a **window** that fades out at both ends reduces the jump. The price is a wider peak. Hann is the everyday choice; flat top measures heights accurately; rectangular (no window) gives the narrowest peak and the worst leakage.
 
-The lab divides by the sum of the window and doubles the positive frequencies, so that a sine of amplitude 1 reads 0 dB. It cuts the signal into half-overlapping blocks and averages their power, which makes noise look smooth.
+The lab divides by the sum of the window and doubles the positive frequencies, so that a sine of amplitude 1 reads 0 dB when its frequency falls exactly on one of the transform's frequencies. Halfway between two of them it reads low: 3.9 dB with no window, 1.4 dB with Hann, almost nothing with flat top (this is **scalloping loss**). The lab cuts the signal into half-overlapping blocks and averages their power, which makes noise look smooth.
 
 A **spectrogram** is the same thing done block by block and drawn side by side: time across, frequency up, darker or brighter for louder. Long blocks separate close frequencies; short blocks show when something happened. You cannot have both.
 
@@ -60,7 +60,7 @@ The coefficients are symmetric, so the delay is the same at every frequency: `(n
 
 The window method is not the best possible filter of its length. Parks-McClellan finds the one whose **largest** error is smallest.
 
-The gain of a symmetric filter is a polynomial in `cos(ω)`. The **alternation theorem** says the best polynomial is the one whose weighted error reaches the same maximum, alternately above and below the target, at enough points. The **Remez exchange** finds those points:
+For an odd number of taps, the gain of a symmetric filter is a polynomial in `cos(ω)` (for an even number, the same times `cos(ω/2)`). The **alternation theorem** says the best polynomial is the one whose weighted error reaches the same maximum, alternately above and below the target, at enough points. The **Remez exchange** finds those points:
 
 1. Guess the points.
 2. Solve for the error size that alternates on exactly those points.
@@ -86,7 +86,7 @@ Analog filter design is old and well solved, so digital IIR design borrows it.
 
 Each section runs as **transposed direct form II**, which needs two memory values.
 
-**Removing the delay.** For an IIR filter the lab can run the signal forwards and then backwards. The two phase shifts cancel. The gain is applied twice, and it cannot be done live because it needs the whole signal.
+**Removing the delay.** For an IIR filter the lab can run the signal forwards and then backwards. The two phase shifts cancel and the gain is applied twice, and the plots show exactly that. It cannot be done live because it needs the whole signal, so the exported C code still runs forwards only.
 
 ## Rounding the coefficients (`src/dsp/quantise.js`)
 
@@ -144,7 +144,7 @@ The roots of a long polynomial move a lot when its coefficients are rounded, so 
 It maps the left half of the s-plane inside the unit circle, so stability is kept and there is no aliasing. It bends the frequency axis, so the analog edges are moved beforehand to land correctly.
 
 **How do you know your filter is stable?**
-All poles are inside the unit circle. The tests check this, and the page plots the poles.
+All poles are inside the unit circle. The page refuses a design that puts a pole on it, warns when rounding has spoilt the response, and plots the poles.
 
 **Why is there ripple in a Chebyshev or elliptic filter, and why accept it?**
 Spreading the error evenly across a band, instead of making it very small in one place, gives a steeper transition for the same order.

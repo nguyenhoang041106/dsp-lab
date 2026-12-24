@@ -14,14 +14,14 @@ without approval and any of them can be changed.
 
 ## FFT and windows
 
-- **Three transforms.** `dft` is the definition (O(N²)) and serves as the reference inside the tests. `radix2` is the usual fast case. `bluestein` handles every other length, so a recording never has to be padded or cut just to be transformed.
+- **Three transforms.** `dft` is the definition (O(N²)) and serves as the reference inside the tests. `radix2` is the usual fast case. `bluestein` handles every other length, so the transform is complete. The page itself only transforms power-of-two blocks.
 - **Twiddle factors are computed with `cos` and `sin` and cached**, not built up by repeated multiplication, which accumulates rounding error.
 
 ## Signals and spectra
 
 - **Square, sawtooth and triangle are band-limited** (summed from their Fourier series). A naively sampled square wave contains false tones (aliases), which would be blamed on the filter under test. The naive version is still offered, to show aliasing on purpose.
 - **Noise is seeded**, so the same settings always give the same signal and a result can be reproduced.
-- **Spectrum values are real amplitudes:** a sine of amplitude 1 reads 0 dB whatever the window, so plots can be compared between settings.
+- **Spectrum values are real amplitudes:** a sine of amplitude 1 reads 0 dB when it falls exactly on a bin, whatever the window. Between bins it reads low (up to 3.9 dB rectangular, 1.4 dB Hann, almost nothing flat top), so flat top is offered for reading heights.
 - **Own WAV reader** instead of the browser's decoder for `.wav`, because the browser resamples to the sound card's rate. Other formats still go through the browser.
 
 ## FIR design
@@ -29,7 +29,7 @@ without approval and any of them can be changed.
 - **Two methods:** the window method, because it is short and easy to explain, and Parks-McClellan, because it is what engineering tools use when the ripple matters.
 - **Only symmetric (linear-phase) filters, types I and II.** Differentiators and Hilbert transformers (types III and IV) are left out; the four usual filter shapes do not need them.
 - **Parks-McClellan uses a dense grid** (density 64; see the cross-check section below) and barycentric weights rescaled through logarithms, so that long filters do not overflow.
-- **Even lengths are refused for highpass and bandstop** instead of being silently lengthened, and the error says why.
+- **An even number of taps cannot make a highpass or bandstop.** The design functions refuse it; the page adds one tap and says so.
 
 ## IIR design
 
@@ -66,3 +66,30 @@ without approval and any of them can be changed.
 - **One power-of-two scale per group** (FIR taps; each biquad's numerator and denominator separately). One scale for a whole section would round a small overall gain to zero and make the result look worse than a real implementation.
 - **A pole within 1e-7 of the unit circle counts as unstable.** One rounded design put a pole exactly on the circle, where the last digit of the root finder decided the verdict.
 - **It changes the response plot only**, not the sound or the exported code, and the page says so.
+
+## Review by a second agent
+
+A fresh agent that had not seen the work reviewed the finished core and tried
+to break it. Its findings were reproduced, given a failing test and then
+fixed (`test/hard.test.js`, `test/display.test.js`, `test/e2e/run.mjs`).
+
+The maths:
+
+- **Long Parks-McClellan designs could return nonsense** without saying so. The result is now checked against its own ripple and refused if it does not hold.
+- **High-attenuation elliptic filters were wrong** because a number very close to 1 was rounded to 1. The calculation now carries its difference from 1. Ripple is limited to 20 dB and attenuation to 200 dB.
+- **The automatic bandstop order was higher than needed.** The pass edges are now moved to where the order is lowest.
+- **Very low square, sawtooth and triangle waves took seconds to build.** Above 256 harmonics one period is made with an inverse FFT and read as a table.
+- **The averaged spectrum ignored the last part of a signal.** One more block is now placed against the end.
+
+The page:
+
+- **The spectrogram skipped most of a long signal.** Every frame is now computed, and each column shows the loudest of its frames.
+- **Very narrow filters were missing from the response plot.** Frequencies are packed around each pole, for the plot, the small drawing and the measured figures.
+- **With the delay removed, an IIR filter's plots still showed one forward pass.** They now show both passes.
+- **A looping sound kept the old filter, the microphone could stay open after leaving its tab, and empty number boxes produced "NaN" or a false instability message.** All fixed.
+- **The browser tests passed with charts left blank or controls disconnected.** They now read the drawings and the sound, and were checked by breaking the page on purpose.
+
+Where SciPy and the lab differ on purpose: for a bandstop order estimate with
+more than about 157 dB of attenuation, SciPy asks for a higher order than
+needed. The cross-check accepts a lower order only when a filter that SciPy
+builds at that order meets the specification.

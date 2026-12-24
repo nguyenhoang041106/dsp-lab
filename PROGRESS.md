@@ -10,3 +10,4 @@
 | 6. Browser tests at desktop and phone widths: every example, sound output, fake microphone, files | done | `npm run e2e`, 13 tests and the screenshots; the sound test was checked by breaking playback on purpose |
 | 7. README, how-it-works with interview questions, verification notes, workflows | done | cross-check rerun on seeds 1 to 5, all within limits; workflows not run (nothing pushed) |
 | 8. Improvement: rounded coefficients (float32, fixed point) and direct form | done | unit and browser tests; pole radius compared with numpy.roots on 120 designs |
+| 9. Review by a fresh agent, and fixes: maths and page (listed in docs/decisions.md) | done | each defect reproduced by a failing test first; browser tests checked by breaking the page on purpose |

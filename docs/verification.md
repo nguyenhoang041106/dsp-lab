@@ -41,5 +41,5 @@ The random ranges are those in `tools/crosscheck.py`. Designs outside them have 
 - **A real microphone.** Recording was tested with Chrome's fake device.
 - **A physical phone.** Phone width and touch were emulated in desktop Chrome.
 - **Other browsers.** Firefox and Safari have not been tried.
-- **Screen readers.** Charts can be read with the keyboard, but no screen reader was used.
+- **Screen readers.** The waveform, spectrum and response charts can be read with the keyboard; the spectrograms and the pole-zero drawing cannot. No screen reader was used.
 - **The GitHub workflows.** Nothing was pushed, so they have never run.
